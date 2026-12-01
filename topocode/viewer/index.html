@@ -62,8 +62,20 @@
                   user-select: none; -webkit-user-drag: none; }
   .plate.planting { cursor: crosshair; }
 
+  /* Markers sit inside the transformed box so they travel with the ground,
+     then counter-scale by the current zoom so the lettering keeps its size.
+     Magnifying baked-in type is what makes a zoom feel wrong. */
+  .placenames { position: absolute; inset: 0; pointer-events: none; }
+  .placenames span { position: absolute; transform: translate(-50%, -50%) scale(var(--inv, 1));
+                     transform-origin: center center; white-space: nowrap;
+                     color: var(--fg); text-shadow: 0 0 4px rgba(8, 11, 15, .95),
+                     0 0 9px rgba(8, 11, 15, .8); letter-spacing: .2em; opacity: .82; }
+  .placenames span.major { font-weight: 700; letter-spacing: .28em; opacity: .9; }
+  .placenames span.minor { opacity: .62; letter-spacing: .12em; }
+
   .flags { position: absolute; inset: 0; pointer-events: none; }
-  .flags button { position: absolute; transform: translate(-2px, -100%); padding: 0;
+  .flags button { position: absolute; transform: translate(-2px, -100%) scale(var(--inv, 1));
+                  transform-origin: left bottom; padding: 0;
                   background: none; border: 0; pointer-events: auto; cursor: pointer;
                   display: flex; align-items: flex-start; gap: 0; line-height: 1; }
   .flags .pin { width: 1px; height: 17px; background: var(--flag);
@@ -231,6 +243,7 @@
     <div class="plate" id="viewport">
       <div class="canvas" id="canvas">
         <img class="frame" id="plate" alt="Topographic survey of the codebase" draggable="false">
+        <div class="placenames" id="placenames"></div>
         <div class="flags" id="flags"></div>
       </div>
       <div class="shimmer" id="shimmer" hidden>LOADING SHEET</div>
@@ -424,6 +437,7 @@
     if (active && !fromClick) active.scrollIntoView({ block: "nearest" });
     layoutCanvas();
     drawScale();
+    placeNames();
     placeFlags();
     if (comparing) paintPair();
     load(index).then(() => { if (current === index) el("shimmer").hidden = true; });
@@ -523,8 +537,9 @@
 
   function applyView() {
     clampPan();
-    canvas.style.transform =
-      `translate(${view.x}px, ${view.y}px) scale(${view.scale * anim.scale})`;
+    const zoom = view.scale * anim.scale;
+    canvas.style.transform = `translate(${view.x}px, ${view.y}px) scale(${zoom})`;
+    canvas.style.setProperty("--inv", String(1 / zoom));
     viewport.classList.toggle("zoomed", view.scale > 1.001);
     el("zoomlevel").textContent = `${Math.round(view.scale * 100)}%`;
     tellUser();
@@ -603,8 +618,8 @@
     el("full").textContent = document.fullscreenElement ? "Exit" : "Fullscreen";
     requestAnimationFrame(applyView);
   });
-  addEventListener("resize", () => { layoutCanvas(); applyView(); placeFlags(); });
-  plate.addEventListener("load", () => { layoutCanvas(); placeFlags(); });
+  addEventListener("resize", () => { layoutCanvas(); applyView(); placeNames(); placeFlags(); });
+  plate.addEventListener("load", () => { layoutCanvas(); placeNames(); placeFlags(); });
 
   /* ---- Scale bar -------------------------------------------------------
      World units are the layout's own: a module's radius is the square root of
@@ -715,6 +730,41 @@
   function fromFraction(u, v, camera) {
     const halfWide = camera * sheetAspect();
     return { x: (u - 0.5) * 2 * halfWide, y: (v - 0.5) * 2 * camera };
+  }
+
+  const PLACES = DATA.labels || [];
+  for (const place of PLACES) {
+    place.spans = (place.f || "").split(",").filter(Boolean).map((run) => {
+      const [a, b] = run.split("-");
+      return [Number(a), b === undefined ? Number(a) : Number(b)];
+    });
+  }
+
+  function showsAt(place, index) {
+    return place.spans.some(([a, b]) => index >= a && index <= b);
+  }
+
+  function placeNames() {
+    const f = frames[current];
+    const host = el("placenames");
+    host.innerHTML = "";
+    if (!f || !f.camera) return;
+    const box = canvas.getBoundingClientRect();
+    if (!box.height) return;
+    for (const place of PLACES) {
+      if (!showsAt(place, current)) continue;
+      const { u, v } = toFraction(place, f.camera);
+      if (u < -0.02 || u > 1.02 || v < -0.02 || v > 1.02) continue;
+      const tag = document.createElement("span");
+      // Sizes were chosen against the rendered sheet, so they scale with how
+      // much of the sheet is on screen rather than being fixed pixels.
+      tag.style.fontSize = `${place.s * (box.height / 1080) * 1.35}px`;
+      tag.style.left = `${u * 100}%`;
+      tag.style.top = `${v * 100}%`;
+      tag.className = place.b ? "major" : (place.s < 7.5 ? "minor" : "");
+      tag.textContent = place.b ? place.t.toUpperCase() : place.t;
+      host.appendChild(tag);
+    }
   }
 
   function placeFlags() {
@@ -828,9 +878,10 @@
     else if (e.key === "g") el("planting").click();
   });
 
-  paint(frames.length - 1);
+  paint(0);
   layoutCanvas();
   applyView();
+  placeNames();
   placeFlags();
   prefetch();
 })();

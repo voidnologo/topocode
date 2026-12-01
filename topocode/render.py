@@ -123,7 +123,7 @@ def margin_block(fig, ax, theme, meta) -> None:
 
 def draw(height: np.ndarray, water: dict, labels: list, meta: dict, out_path,
          settled: np.ndarray | None = None, scars: np.ndarray | None = None,
-         draw_rivers: bool = False,
+         draw_rivers: bool = False, collar: bool = True,
          theme_name: str = "blueprint", sea_level: float = 0.0,
          interval: float = 25.0, index_every: int = 5,
          aspect: tuple[int, int] = (16, 9), dpi: int = 160) -> None:
@@ -132,7 +132,12 @@ def draw(height: np.ndarray, water: dict, labels: list, meta: dict, out_path,
     fig_w = aspect[0] * 1.5
     fig = plt.figure(figsize=(fig_w, fig_w * aspect[1] / aspect[0]), dpi=dpi)
     fig.patch.set_facecolor(theme["paper"])
-    ax = fig.add_axes([0, 0.075, 1, 0.925])
+    # With the collar, the axes is shorter than the figure and imshow's equal
+    # aspect insets the map horizontally — so a point in the raster is not where
+    # a linear mapping would put it, which matters once the viewer places
+    # markers from world coordinates. Without it the axes matches the raster's
+    # own aspect and the mapping is exact.
+    ax = fig.add_axes([0, 0.075, 1, 0.925] if collar else [0, 0, 1, 1])
     ax.set_facecolor(theme["ocean"])
     ax.set_xlim(0, cols)
     ax.set_ylim(rows, 0)
@@ -147,7 +152,8 @@ def draw(height: np.ndarray, water: dict, labels: list, meta: dict, out_path,
     _draw_water(ax, water, theme, land, scars, draw_rivers)
     _draw_contours(ax, smooth, theme, land, sea_level, interval, index_every)
     place_labels(ax, labels, theme, None)
-    margin_block(fig, ax, theme, meta)
+    if collar:
+        margin_block(fig, ax, theme, meta)
 
     fig.savefig(out_path, facecolor=theme["paper"], dpi=dpi)
     plt.close(fig)

@@ -56,18 +56,20 @@ def calibrate_world(config: Config, root: Path) -> float:
     return measure_extent(land, radii, config.grid, volumes) * config.world_headroom
 
 
-def deconflict(labels: list, min_gap: float = 46.0) -> list:
+def deconflict(labels: list, world, min_gap: float = 46.0) -> list:
     """Drop labels that would collide, keeping the more prominent one.
 
     A sheet that prints every name is unreadable; cartographers drop type rather
     than shrink it.
     """
     kept: list = []
-    for text, (x, y), size, weight in sorted(labels, key=lambda l: -l[2]):
+    for text, spot, size, weight in sorted(labels, key=lambda l: -l[2]):
+        here = world.to_pixels(*spot)
         gap = min_gap * (0.45 + size / 14.0)
-        if any(math.hypot(x - kx, y - ky) < gap for _, (kx, ky), _, _ in kept):
+        if any(math.hypot(here[0] - kx, here[1] - ky) < gap
+               for _, _, (kx, ky), _, _ in kept):
             continue
-        kept.append((text, (x, y), size, weight))
+        kept.append((text, spot, here, size, weight))
     return kept
 
 
@@ -87,15 +89,14 @@ def build_labels(graph: CodeGraph, atlas: Atlas, world, centrality: dict) -> lis
         if not path or node.is_leaf or depth > 2 or share < 0.012:
             continue
         size, weight = (13.5, "bold") if depth == 1 else (9.0, "normal")
-        labels.append((path.split("/")[-1], world.to_pixels(*atlas.absolute(path)),
-                       size, weight))
+        labels.append((path.split("/")[-1], atlas.absolute(path), size, weight))
 
     peaks = sorted(graph.modules.values(),
                    key=lambda m: -(m.loc * (0.35 + 0.65 * centrality.get(m.path, 0))))
     for module in peaks[:14]:
         name = module.path.split("/")[-1].removesuffix(".py")
-        labels.append((name, world.to_pixels(*atlas.absolute(module.path)), 6.2, "normal"))
-    return deconflict(labels)
+        labels.append((name, atlas.absolute(module.path), 6.2, "normal"))
+    return deconflict(labels, world)
 
 
 def build_map(config: Config, root: Path, label: str, when: str, out_path: Path,
@@ -135,9 +136,12 @@ def build_map(config: Config, root: Path, label: str, when: str, out_path: Path,
                   f"+{gained:,} / -{lost:,} since last survey",
     }
     labels = build_labels(graph, atlas, fields["world"], fields["centrality"])
+    printed = [(t, px, size, weight) for t, _, px, size, weight in labels] \
+        if config.label_mode == "sheet" else []
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    draw(result["height"], result["water"], labels, meta, out_path,
+    draw(result["height"], result["water"], printed, meta, out_path,
          settled=fields["base"], scars=in_view, draw_rivers=config.draw_rivers,
+         collar=config.label_mode == "sheet",
          theme_name=config.theme, sea_level=config.sea_level,
          interval=config.contour_interval, index_every=config.index_every,
          aspect=config.aspect, dpi=config.dpi)
@@ -146,7 +150,10 @@ def build_map(config: Config, root: Path, label: str, when: str, out_path: Path,
               "seconds": round(time.time() - started, 1), "sheet": str(out_path),
               "camera": round(atlas.camera, 2), "world": round(atlas.world, 2),
               "events": structural_events(deltas, atlas, when),
-              "note": shape_note({"gained": gained, "lost": lost}, deltas)}
+              "note": shape_note({"gained": gained, "lost": lost}, deltas),
+              "labels": [{"t": t, "x": round(wx, 1), "y": round(wy, 1),
+                          "s": size, "b": int(weight == "bold")}
+                         for t, (wx, wy), _, size, weight in labels]}
     if advance_state:
         atlas.sizes = current
         atlas.runs.append(census)
@@ -241,7 +248,7 @@ def cmd_history(args) -> None:
             "sheet": out.name, "modules": census["modules"], "loc": census["loc"],
             "gained": census["gained"], "lost": census["lost"],
             "events": census["events"], "commit_count": activity,
-            "camera": census["camera"],
+            "camera": census["camera"], "labels": census["labels"],
             "note": census["note"],
             "headline": summarize(census["events"], census),
         })

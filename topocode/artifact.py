@@ -24,6 +24,39 @@ def encode_frame(source: Path, target: Path, width: int, quality: int) -> int:
     return target.stat().st_size
 
 
+def as_ranges(numbers: list[int]) -> str:
+    """Compact run-length form of the surveys a label appears in."""
+    runs, start, previous = [], None, None
+    for value in sorted(numbers):
+        if start is None:
+            start = previous = value
+        elif value == previous + 1:
+            previous = value
+        else:
+            runs.append((start, previous))
+            start = previous = value
+    if start is not None:
+        runs.append((start, previous))
+    return ",".join(f"{a}" if a == b else f"{a}-{b}" for a, b in runs)
+
+
+def label_table(frames: list[dict]) -> list[dict]:
+    """One entry per place name, with the surveys it is shown in.
+
+    A label's world position is fixed by the atlas, so it does not need storing
+    per survey — only when it is visible. Repeating each name across 137 frames
+    would be most of the page's weight for no added information.
+    """
+    gathered: dict[tuple, dict] = {}
+    for frame in frames:
+        for label in frame.get("labels", []):
+            key = (label["t"], label["x"], label["y"])
+            entry = gathered.setdefault(key, {**label, "f": []})
+            entry["f"].append(frame["index"])
+            entry["s"] = max(entry["s"], label["s"])
+    return [{**entry, "f": as_ranges(entry["f"])} for entry in gathered.values()]
+
+
 def trim(frame: dict) -> dict:
     """Fields the viewer shows. Commit subjects, tickets and revision hashes are
     dropped here as well as at collection, so an older manifest cannot leak
@@ -88,7 +121,8 @@ def build(manifest_path: Path, sheets_dir: Path, out_dir: Path, width: int = 200
         if stale.name not in keep:
             stale.unlink()
 
-    payload = json.dumps({"project": manifest["project"], "frames": prepared},
+    payload = json.dumps({"project": manifest["project"], "frames": prepared,
+                          "labels": label_table(manifest["frames"])},
                          separators=(",", ":"))
     # The <title> names the artifact wherever it is listed, so it carries the
     # project rather than the template's placeholder.

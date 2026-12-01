@@ -52,6 +52,10 @@ class Config:
     # but encode no property of the code, and a reader will reasonably assume
     # they mean data or call flow. Off unless a project wants the texture.
     draw_rivers: bool = False
+    # "sheet" prints place names into the raster, which is what a standalone map
+    # needs. "viewer" leaves them out so the page can draw them as live text —
+    # zooming then magnifies the terrain without magnifying the lettering.
+    label_mode: str = "sheet"
     scar_healing: float = 0.90       # scar depth retained per run
     # Calibration lays the final snapshot out in one pass, but a replay builds
     # it up incrementally and sprawls further, so the world has to allow for
