@@ -140,6 +140,7 @@ def build_map(config: Config, root: Path, label: str, when: str, out_path: Path,
 
     census = {**graph.summary(), "lost": lost, "gained": gained,
               "seconds": round(time.time() - started, 1), "sheet": str(out_path),
+              "camera": round(atlas.camera, 2), "world": round(atlas.world, 2),
               "events": structural_events(deltas, atlas, when),
               "note": shape_note({"gained": gained, "lost": lost}, deltas)}
     if advance_state:
@@ -205,6 +206,7 @@ def cmd_history(args) -> None:
             "sheet": out.name, "modules": census["modules"], "loc": census["loc"],
             "gained": census["gained"], "lost": census["lost"],
             "events": census["events"], "commit_count": activity,
+            "camera": census["camera"],
             "note": census["note"],
             "headline": summarize(census["events"], census),
         })

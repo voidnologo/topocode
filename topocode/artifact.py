@@ -33,6 +33,7 @@ def trim(frame: dict) -> dict:
         "image": frame["image"], "modules": frame["modules"], "loc": frame["loc"],
         "gained": frame["gained"], "lost": frame["lost"],
         "commit_count": frame.get("commit_count", 0),
+        "camera": frame.get("camera"),
         "headline": frame["headline"][:120],
         "events": frame["events"][:6],
         "note": frame.get("note", ""),

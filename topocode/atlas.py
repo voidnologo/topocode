@@ -35,6 +35,7 @@ class Atlas:
     project: str
     world: float = 0.0                       # half-height of the fixed world square
     camera: float = 0.0                      # half-height currently in view; never shrinks
+    scar_world: float = 0.0                  # world half-height the scars were stored at
     nodes: dict[str, Node] = field(default_factory=dict)
     sizes: dict[str, int] = field(default_factory=dict)   # previous run's LOC
     runs: list[dict] = field(default_factory=list)
@@ -51,6 +52,7 @@ class Atlas:
             project=raw.get("project", project),
             world=raw.get("world", 0.0),
             camera=raw.get("camera", 0.0),
+            scar_world=raw.get("scar_world", 0.0),
             sizes=raw.get("sizes", {}),
             runs=raw.get("runs", []),
             reprojections=raw.get("reprojections", 0),
@@ -79,6 +81,7 @@ class Atlas:
             "project": self.project,
             "world": self.world,
             "camera": self.camera,
+            "scar_world": self.scar_world,
             "reprojections": self.reprojections,
             "nodes": {k: {"path": n.path, "local": list(n.local), "radius": n.radius,
                           "first_seen": n.first_seen, "last_seen": n.last_seen,

@@ -2,8 +2,10 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
 <style>
-  /* Layout: survey sheet above a transport rail, with the field log beneath it.
-     Single dark theme on purpose — the map sheets are dark plates, and mounting
+  /* Layout: the sheet is the deliverable, so it takes the full height of the
+     screen with the transport beneath it; figures and the field log sit in a
+     side rail. Below 900px the rail drops under the map and the page scrolls.
+     Single dark theme on purpose — the sheets are dark plates and mounting
      them on light paper would fight the cartography. */
   :root {
     --ink: #0a0d12;
@@ -21,151 +23,233 @@
     color-scheme: dark;
   }
   * { box-sizing: border-box; }
+  html, body { height: 100%; }
   body {
     margin: 0; background: var(--ink); color: var(--fg);
-    font-family: var(--sans); font-size: 15px; line-height: 1.55;
-    -webkit-font-smoothing: antialiased;
-  }
-  .wrap {
-    max-width: 1320px; margin: 0 auto;
-    padding-left: max(16px, env(safe-area-inset-left, 0px));
-    padding-right: max(16px, env(safe-area-inset-right, 0px));
-    padding-block: 22px 56px;
+    font-family: var(--sans); font-size: 15px; line-height: 1.5;
+    -webkit-font-smoothing: antialiased; overflow: hidden;
   }
 
-  /* Collar — the band of type around a survey sheet */
-  .collar { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: baseline;
-            justify-content: space-between; padding-bottom: 14px;
-            border-bottom: 1px solid var(--line); }
-  .collar h1 { font-size: 1.05rem; font-weight: 600; margin: 0; letter-spacing: .14em;
+  .app {
+    height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 0;
+    padding-left: max(14px, env(safe-area-inset-left, 0px));
+    padding-right: max(14px, env(safe-area-inset-right, 0px));
+    padding-block: 12px;
+  }
+
+  /* ---- main column ---- */
+  .stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 9px; }
+  .collar { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: baseline;
+            justify-content: space-between; flex: 0 0 auto; }
+  .collar h1 { font-size: .92rem; font-weight: 600; margin: 0; letter-spacing: .14em;
                text-transform: uppercase; text-wrap: balance; }
-  .collar .sub { color: var(--dim); font-size: .78rem; letter-spacing: .07em;
-                 text-transform: uppercase; }
-  .stamp { font-family: var(--mono); font-size: .8rem; color: var(--muted);
-           display: flex; gap: 18px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+  .stamp { font-family: var(--mono); font-size: .76rem; color: var(--muted);
+           display: flex; gap: 16px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
   .stamp b { color: var(--fg); font-weight: 500; }
 
-  /* Sheet */
-  .plate { position: relative; margin-top: 18px; background: var(--sheet);
-           border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
-  .plate .frame { aspect-ratio: 16 / 9; max-width: 100%; display: block; width: 100%;
-                  object-fit: contain; background: var(--sheet); }
-  .plate .shimmer { position: absolute; inset: 0; display: grid; place-items: center;
-                    color: var(--dim); font-family: var(--mono); font-size: .8rem;
-                    letter-spacing: .08em; pointer-events: none; }
+  .plate { position: relative; flex: 1 1 auto; min-height: 0; background: var(--sheet);
+           border: 1px solid var(--line); border-radius: 3px; overflow: hidden;
+           touch-action: none; }
+  .plate.zoomed { cursor: grab; }
+  .plate.dragging { cursor: grabbing; }
+  .plate .frame { width: 100%; height: 100%; display: block; object-fit: contain;
+                  background: var(--sheet); transform-origin: center center;
+                  will-change: transform; user-select: none; -webkit-user-drag: none; }
+  .shimmer { position: absolute; inset: 0; display: grid; place-items: center;
+             color: var(--dim); font-family: var(--mono); font-size: .78rem;
+             letter-spacing: .08em; pointer-events: none; }
 
-  /* Transport */
-  .transport { display: flex; align-items: center; gap: 12px; margin-top: 14px;
-               flex-wrap: wrap; }
-  button { font: inherit; font-size: .82rem; color: var(--fg); background: var(--panel);
-           border: 1px solid var(--line); border-radius: 3px; padding: 7px 13px;
+  .tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 5px;
+           opacity: .32; transition: opacity .18s ease; }
+  .plate:hover .tools, .tools:focus-within { opacity: 1; }
+  .tools button { background: rgba(10, 13, 18, .82); border: 1px solid var(--line);
+                  padding: 5px 9px; font-size: .73rem; font-family: var(--mono);
+                  backdrop-filter: blur(3px); }
+  #zoomlevel { min-width: 56px; font-variant-numeric: tabular-nums; }
+
+  .scalebar { position: absolute; left: 12px; top: 12px; display: flex; align-items: center;
+              gap: 8px; font-family: var(--mono); font-size: .66rem; color: var(--muted);
+              background: rgba(10, 13, 18, .74); padding: 5px 9px; border-radius: 2px;
+              letter-spacing: .04em; }
+  .scalebar i { display: block; height: 6px; border: 1px solid var(--muted); border-top: 0; }
+  .hint { position: absolute; left: 12px; bottom: 10px; font-family: var(--mono);
+          font-size: .65rem; color: var(--dim); letter-spacing: .05em;
+          background: rgba(10, 13, 18, .72); padding: 4px 8px; border-radius: 2px;
+          opacity: 0; transition: opacity .18s ease; pointer-events: none; }
+  .plate:hover .hint { opacity: 1; }
+
+  .pair { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 1fr 1fr;
+          gap: 1px; background: var(--line); border: 1px solid var(--line);
+          border-radius: 3px; overflow: hidden; }
+  .pair figure { margin: 0; background: var(--sheet); min-width: 0; min-height: 0;
+                 display: flex; flex-direction: column; }
+  .pair img { flex: 1 1 auto; min-height: 0; width: 100%; object-fit: contain;
+              background: var(--sheet); transform-origin: center center; }
+  .pair figcaption { display: flex; justify-content: space-between; gap: 10px;
+                     padding: 6px 10px; font-family: var(--mono); font-size: .69rem;
+                     color: var(--dim); border-top: 1px solid var(--line-soft);
+                     font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+  .pair figcaption b { color: var(--fg); font-weight: 500; }
+
+  /* ---- transport ---- */
+  .transport { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+               flex: 0 0 auto; }
+  button { font: inherit; font-size: .8rem; color: var(--fg); background: var(--panel);
+           border: 1px solid var(--line); border-radius: 3px; padding: 6px 12px;
            cursor: pointer; letter-spacing: .04em; }
   button:hover { border-color: #2c3745; background: #161c25; }
   button:focus-visible { outline: 2px solid var(--water); outline-offset: 2px; }
   button[aria-pressed="true"] { border-color: var(--water); color: var(--water); }
-  .play { min-width: 92px; font-weight: 600; }
-  .scrub { flex: 1 1 260px; min-width: 0; }
-  input[type="range"] { width: 100%; accent-color: var(--water); height: 26px; cursor: pointer; }
+  .play { min-width: 86px; font-weight: 600; }
+  .scrub { flex: 1 1 220px; min-width: 0; }
+  input[type="range"] { width: 100%; accent-color: var(--water); height: 24px; cursor: pointer; }
   input[type="range"]:focus-visible { outline: 2px solid var(--water); outline-offset: 3px; }
-  .rate { display: flex; gap: 6px; }
-  .rate button { padding: 7px 9px; font-family: var(--mono); font-size: .75rem; }
+  .rate { display: flex; gap: 5px; }
+  .rate button { padding: 6px 8px; font-family: var(--mono); font-size: .73rem; }
 
-  /* Year rail under the scrubber */
-  .rail { position: relative; height: 26px; margin-top: 2px;
+  .rail { position: relative; height: 22px; flex: 0 0 auto;
           border-top: 1px solid var(--line-soft); }
   .rail .tick { position: absolute; top: 0; transform: translateX(-50%);
-                font-family: var(--mono); font-size: .68rem; color: var(--dim);
-                padding-top: 5px; white-space: nowrap; }
+                font-family: var(--mono); font-size: .66rem; color: var(--dim);
+                padding-top: 4px; white-space: nowrap; }
   .rail .tick::before { content: ""; position: absolute; top: 0; left: 50%; width: 1px;
                         height: 4px; background: var(--line); }
   .rail .mark { position: absolute; top: -1px; width: 2px; height: 5px;
                 background: var(--loss); transform: translateX(-50%); border-radius: 1px; }
-
-  .progress { height: 2px; background: var(--line-soft); margin-top: 10px; border-radius: 2px; }
+  .progress { height: 2px; background: var(--line-soft); border-radius: 2px; flex: 0 0 auto; }
   .progress i { display: block; height: 100%; background: var(--water); width: 0;
                 border-radius: 2px; transition: width .2s linear; }
 
-  /* Readout + log */
-  .cols { display: grid; grid-template-columns: 1.05fr .95fr; gap: 26px; margin-top: 30px; }
-  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; gap: 24px; } }
-  .cols > section { min-width: 0; }
-  h2 { font-size: .72rem; letter-spacing: .16em; text-transform: uppercase;
-       color: var(--dim); font-weight: 600; margin: 0 0 12px; }
+  .comparebar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+                padding: 8px 11px; background: var(--panel); flex: 0 0 auto;
+                border: 1px solid var(--line-soft); border-radius: 3px; }
+  .comparebar label { display: flex; align-items: center; gap: 8px; font-size: .76rem;
+                      color: var(--muted); flex: 1 1 200px; min-width: 0; }
+  .comparebar label input[type="range"] { flex: 1; }
+  .matchbox { flex: 0 0 auto; cursor: pointer; }
+  .growth { font-family: var(--mono); font-size: .74rem; color: var(--fg);
+            font-variant-numeric: tabular-nums; }
 
-  .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
-             gap: 1px; background: var(--line-soft); border: 1px solid var(--line-soft); }
-  .figures div { background: var(--ink); padding: 10px 12px; }
-  .figures dt { font-size: .66rem; letter-spacing: .1em; text-transform: uppercase;
+  /* ---- side rail ---- */
+  .rail-panel { min-width: 0; min-height: 0; overflow-y: auto; padding-left: 20px;
+                display: flex; flex-direction: column; gap: 20px; }
+  h2 { font-size: .68rem; letter-spacing: .16em; text-transform: uppercase;
+       color: var(--dim); font-weight: 600; margin: 0 0 10px; }
+
+  .figures { display: grid; grid-template-columns: 1fr 1fr; gap: 1px;
+             background: var(--line-soft); border: 1px solid var(--line-soft); }
+  .figures div { background: var(--ink); padding: 8px 10px; }
+  .figures div:last-child { grid-column: 1 / -1; }
+  .figures dt { font-size: .62rem; letter-spacing: .1em; text-transform: uppercase;
                 color: var(--dim); }
-  .figures dd { margin: 3px 0 0; font-family: var(--mono); font-size: 1rem;
+  .figures dd { margin: 2px 0 0; font-family: var(--mono); font-size: .95rem;
                 font-variant-numeric: tabular-nums; }
   .gain { color: var(--water); } .lose { color: var(--loss); }
+  .note { margin: 12px 0 0; font-size: .8rem; color: var(--muted); }
 
-  ul.events { list-style: none; margin: 18px 0 0; padding: 0; }
-  ul.events li { padding: 7px 0 7px 14px; border-left: 2px solid var(--water);
-                 margin-bottom: 7px; font-size: .9rem; }
+  ul.events { list-style: none; margin: 14px 0 0; padding: 0; }
+  ul.events li { padding: 6px 0 6px 12px; border-left: 2px solid var(--water);
+                 margin-bottom: 6px; font-size: .84rem; }
   ul.events li.down { border-left-color: var(--loss); }
-  .note { margin: 16px 0 0; font-size: .86rem; color: var(--muted); }
-  .quiet { color: var(--dim); font-size: .86rem; font-style: italic; }
+  .quiet { color: var(--dim); font-size: .82rem; font-style: italic; }
 
-  .log { max-height: 520px; overflow-y: auto; border: 1px solid var(--line-soft);
-         border-radius: 3px; }
+  .log { flex: 1 1 auto; min-height: 140px; overflow-y: auto;
+         border: 1px solid var(--line-soft); border-radius: 3px; }
   .log button { display: block; width: 100%; text-align: left; background: none;
                 border: 0; border-bottom: 1px solid var(--line-soft); border-radius: 0;
-                padding: 10px 13px; cursor: pointer; }
+                padding: 9px 11px; cursor: pointer; }
   .log button:hover { background: var(--panel); }
   .log button[aria-current="true"] { background: var(--panel);
                                      box-shadow: inset 3px 0 0 var(--water); }
-  .log .when { font-family: var(--mono); font-size: .7rem; color: var(--dim);
-               letter-spacing: .04em; }
-  .log .what { font-size: .85rem; color: var(--fg); margin-top: 2px; }
-  .log .delta { font-family: var(--mono); font-size: .68rem; color: var(--muted);
-                margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .log .when { font-family: var(--mono); font-size: .68rem; color: var(--dim);
+               letter-spacing: .04em; display: block; }
+  .log .what { font-size: .81rem; color: var(--fg); margin-top: 2px; display: block; }
+  .log .delta { font-family: var(--mono); font-size: .66rem; color: var(--muted);
+                margin-top: 2px; display: block; font-variant-numeric: tabular-nums; }
 
-  .legend { margin-top: 34px; padding-top: 20px; border-top: 1px solid var(--line);
-            display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-            gap: 18px 26px; }
-  .legend p { margin: 0; font-size: .82rem; color: var(--muted); }
-  .legend b { display: block; color: var(--fg); font-weight: 600; font-size: .72rem;
-              letter-spacing: .1em; text-transform: uppercase; margin-bottom: 4px; }
+  details.legend { border-top: 1px solid var(--line); padding-top: 14px; }
+  details.legend summary { font-size: .68rem; letter-spacing: .16em; cursor: pointer;
+                           text-transform: uppercase; color: var(--dim); font-weight: 600; }
+  details.legend p { margin: 12px 0 0; font-size: .78rem; color: var(--muted); }
+  details.legend b { display: block; color: var(--fg); font-weight: 600; font-size: .66rem;
+                     letter-spacing: .1em; text-transform: uppercase; margin-bottom: 3px; }
+
+  .stage:fullscreen { background: var(--ink); padding: 14px; }
+
+  @media (max-width: 900px) {
+    body { overflow: auto; }
+    html, body { height: auto; }
+    .app { grid-template-columns: 1fr; height: auto; gap: 24px; padding-block: 14px 40px; }
+    .stage { height: 78vh; }
+    .rail-panel { padding-left: 0; overflow: visible; }
+    .log { max-height: 420px; }
+  }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 
-<div class="wrap">
-  <header class="collar">
-    <div>
+<div class="app">
+  <main class="stage" id="stage">
+    <header class="collar">
       <h1 id="project">Code topography</h1>
-      <div class="sub" id="span">Bi-weekly survey</div>
-    </div>
-    <div class="stamp">
-      <span>Survey <b id="date">—</b></span>
-      <span>Sheet <b id="sheetno">—</b></span>
-    </div>
-  </header>
+      <div class="stamp">
+        <span id="span">—</span>
+        <span>Survey <b id="date">—</b></span>
+        <span>Sheet <b id="sheetno">—</b></span>
+      </div>
+    </header>
 
-  <div class="plate">
-    <img class="frame" id="plate" alt="Topographic survey of the codebase">
-    <div class="shimmer" id="shimmer" hidden>LOADING SHEET</div>
-  </div>
-
-  <div class="transport">
-    <button class="play" id="play" aria-pressed="false">Play</button>
-    <button id="back" title="Previous survey (left arrow)">‹ Prev</button>
-    <button id="fwd" title="Next survey (right arrow)">Next ›</button>
-    <div class="scrub">
-      <input type="range" id="scrub" min="0" max="0" value="0" step="1"
-             aria-label="Survey date">
+    <div class="plate" id="viewport">
+      <img class="frame" id="plate" alt="Topographic survey of the codebase" draggable="false">
+      <div class="shimmer" id="shimmer" hidden>LOADING SHEET</div>
+      <div class="tools">
+        <button id="zoomout" title="Zoom out (-)" aria-label="Zoom out">&minus;</button>
+        <button id="zoomlevel" title="Reset view (0)">100%</button>
+        <button id="zoomin" title="Zoom in (+)" aria-label="Zoom in">+</button>
+        <button id="full" title="Fullscreen (f)">Fullscreen</button>
+      </div>
+      <div class="scalebar" id="scalebar" hidden><i></i><span id="scaletext"></span></div>
+      <div class="hint" id="hint">Scroll to zoom · drag to pan · double-click to reset</div>
     </div>
-    <div class="rate" role="group" aria-label="Playback rate">
-      <button data-fps="3">0.5×</button>
-      <button data-fps="6" aria-pressed="true">1×</button>
-      <button data-fps="12">2×</button>
-    </div>
-  </div>
-  <div class="rail" id="rail"></div>
-  <div class="progress"><i id="buffered"></i></div>
 
-  <div class="cols">
+    <div class="pair" id="pair" hidden>
+      <figure>
+        <img id="plateA" alt="Earlier survey" draggable="false">
+        <figcaption><span id="dateA">—</span><b id="locA">—</b></figcaption>
+      </figure>
+      <figure>
+        <img id="plateB" alt="Later survey" draggable="false">
+        <figcaption><span id="dateB">—</span><b id="locB">—</b></figcaption>
+      </figure>
+    </div>
+
+    <div class="transport">
+      <button class="play" id="play" aria-pressed="false">Play</button>
+      <button id="back" title="Previous survey (left arrow)">‹</button>
+      <button id="fwd" title="Next survey (right arrow)">›</button>
+      <div class="scrub">
+        <input type="range" id="scrub" min="0" max="0" value="0" step="1" aria-label="Survey date">
+      </div>
+      <div class="rate" role="group" aria-label="Playback rate">
+        <button data-fps="3">0.5×</button>
+        <button data-fps="6" aria-pressed="true">1×</button>
+        <button data-fps="12">2×</button>
+      </div>
+      <button id="compare" aria-pressed="false" title="Compare two surveys (c)">Compare</button>
+    </div>
+    <div class="rail" id="rail"></div>
+    <div class="progress"><i id="buffered"></i></div>
+
+    <div class="comparebar" id="comparebar" hidden>
+      <label>Earlier
+        <input type="range" id="scrubA" min="0" max="0" value="0" step="1" aria-label="Earlier survey">
+      </label>
+      <label class="matchbox"><input type="checkbox" id="match" checked> Match scale</label>
+      <span class="growth" id="growth"></span>
+    </div>
+  </main>
+
+  <aside class="rail-panel">
     <section>
       <h2>This survey</h2>
       <dl class="figures">
@@ -179,21 +263,22 @@
       <ul class="events" id="events"></ul>
     </section>
 
-    <section>
+    <section style="display:flex;flex-direction:column;min-height:0;flex:1 1 auto">
       <h2>Field log</h2>
       <div class="log" id="log"></div>
     </section>
-  </div>
 
-  <div class="legend">
-    <p><b>Elevation</b>How much the rest of the codebase leans on a module, scaled by its size. The high ground is what everything imports.</p>
-    <p><b>Area</b>Lines of code. Twice the code occupies twice the land, so a region's footprint is its bulk.</p>
-    <p><b>Roughness</b>Branches per line. Smooth slopes are straightforward code; dissected, rocky ground is densely conditional.</p>
-    <p><b>Rivers &amp; basins</b>Drainage of the terrain itself. Where code was deleted the ground was cut, so it fills as a lake or incises a canyon.</p>
-    <p><b>Position</b>Fixed between surveys. A package keeps its place; new neighbours wedge in and nudge it, a little per survey.</p>
-    <p><b>Contours</b>25 m apart, every fifth one labelled — the same convention as a walking map.</p>
-    <p><b>The log</b>Reports the shape of each survey — packages arriving, growing, shrinking. It is derived from the code itself, not from commit messages.</p>
-  </div>
+    <details class="legend">
+      <summary>How to read the map</summary>
+      <p><b>Elevation</b>How much the rest of the codebase leans on a module, scaled by its size. The high ground is what everything imports.</p>
+      <p><b>Area</b>Lines of code. Twice the code occupies twice the land.</p>
+      <p><b>Roughness</b>Branches per line. Smooth slopes are straightforward code; dissected ground is densely conditional.</p>
+      <p><b>Rivers &amp; basins</b>Drainage of the terrain itself. Where code was deleted the ground was cut, so it fills as a lake or incises a canyon.</p>
+      <p><b>Position</b>Fixed between surveys. A package keeps its place; new neighbours wedge in and nudge it, a little per survey.</p>
+      <p><b>Scale bar</b>The view widens as the codebase grows, so the bar covers more ground each year. Use Compare to put two surveys on one scale.</p>
+      <p><b>The log</b>Reports the shape of each survey — packages arriving, growing, shrinking. Derived from the code, not from commit messages.</p>
+    </details>
+  </aside>
 </div>
 
 <script id="survey-data" type="application/json">/*__TOPOCODE_DATA__*/</script>
@@ -299,6 +384,8 @@
     }
     const active = log.querySelector('[aria-current="true"]');
     if (active && !fromClick) active.scrollIntoView({ block: "nearest" });
+    drawScale();
+    if (comparing) paintPair();
     load(index).then(() => { if (current === index) el("shimmer").hidden = true; });
   }
 
@@ -328,13 +415,177 @@
       }
     });
   }
+
+  /* ---- Map view: zoom, pan, fullscreen ---------------------------------
+     Zoom state is kept across frame changes on purpose: holding a zoom on one
+     massif while scrubbing is the most useful thing you can do with a series. */
+  const viewport = el("viewport");
+  const plate = el("plate");
+  const view = { scale: 1, x: 0, y: 0 };
+  const MIN_SCALE = 1, MAX_SCALE = 10;
+
+  function clampPan() {
+    const box = viewport.getBoundingClientRect();
+    const slackX = Math.max(0, (view.scale - 1) * box.width / 2);
+    const slackY = Math.max(0, (view.scale - 1) * box.height / 2);
+    view.x = Math.min(slackX, Math.max(-slackX, view.x));
+    view.y = Math.min(slackY, Math.max(-slackY, view.y));
+  }
+
+  function applyView() {
+    clampPan();
+    plate.style.transform =
+      `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
+    viewport.classList.toggle("zoomed", view.scale > 1.001);
+    el("zoomlevel").textContent = `${Math.round(view.scale * 100)}%`;
+    drawScale();
+  }
+
+  function zoomAt(factor, clientX, clientY) {
+    const box = viewport.getBoundingClientRect();
+    const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, view.scale * factor));
+    const ratio = next / view.scale;
+    // Keep the point under the cursor fixed while the scale changes.
+    const fromCentreX = (clientX ?? box.left + box.width / 2) - box.left - box.width / 2;
+    const fromCentreY = (clientY ?? box.top + box.height / 2) - box.top - box.height / 2;
+    view.x = fromCentreX - (fromCentreX - view.x) * ratio;
+    view.y = fromCentreY - (fromCentreY - view.y) * ratio;
+    view.scale = next;
+    if (view.scale <= 1.001) { view.x = 0; view.y = 0; view.scale = 1; }
+    applyView();
+  }
+
+  function resetView() { view.scale = 1; view.x = 0; view.y = 0; applyView(); }
+
+  viewport.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    zoomAt(Math.exp(-e.deltaY * 0.0022), e.clientX, e.clientY);
+  }, { passive: false });
+
+  let dragFrom = null;
+  viewport.addEventListener("pointerdown", (e) => {
+    if (view.scale <= 1.001 || e.button !== 0) return;
+    dragFrom = { x: e.clientX - view.x, y: e.clientY - view.y };
+    viewport.setPointerCapture(e.pointerId);
+    viewport.classList.add("dragging");
+  });
+  viewport.addEventListener("pointermove", (e) => {
+    if (!dragFrom) return;
+    view.x = e.clientX - dragFrom.x;
+    view.y = e.clientY - dragFrom.y;
+    applyView();
+  });
+  for (const stop of ["pointerup", "pointercancel"]) {
+    viewport.addEventListener(stop, () => {
+      dragFrom = null;
+      viewport.classList.remove("dragging");
+    });
+  }
+  viewport.addEventListener("dblclick", (e) => {
+    if (view.scale > 1.001) resetView();
+    else zoomAt(2.6, e.clientX, e.clientY);
+  });
+
+  el("zoomin").addEventListener("click", () => zoomAt(1.4));
+  el("zoomout").addEventListener("click", () => zoomAt(1 / 1.4));
+  el("zoomlevel").addEventListener("click", resetView);
+
+  el("full").addEventListener("click", async () => {
+    const stage = el("stage");
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await stage.requestFullscreen();
+    } catch {
+      // Phones and some embedded views refuse fullscreen without a prompt.
+      el("full").textContent = "Unavailable";
+      setTimeout(() => { el("full").textContent = "Fullscreen"; }, 1800);
+    }
+  });
+  document.addEventListener("fullscreenchange", () => {
+    el("full").textContent = document.fullscreenElement ? "Exit" : "Fullscreen";
+    requestAnimationFrame(applyView);
+  });
+  addEventListener("resize", applyView);
+
+  /* ---- Scale bar -------------------------------------------------------
+     World units are the layout's own: a module's radius is the square root of
+     its line count, so ground area tracks code volume. The bar's job is to make
+     the camera's widening legible — the same bar covers more ground each year. */
+  const LADDER = [10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000];
+
+  function drawScale() {
+    const f = frames[current];
+    const box = viewport.getBoundingClientRect();
+    if (!f || !f.camera || !box.height) { el("scalebar").hidden = true; return; }
+    // The sheet is 16:9 and letterboxed into the viewport, so the drawn map
+    // height is whichever of the two fits.
+    const drawnHeight = Math.min(box.height, box.width * 9 / 16);
+    const pixelsPerUnit = (drawnHeight / (2 * f.camera)) * view.scale;
+    const span = LADDER.find((u) => u * pixelsPerUnit > box.width * 0.13)
+                 ?? LADDER[LADDER.length - 1];
+    el("scalebar").hidden = false;
+    el("scalebar").querySelector("i").style.width = `${span * pixelsPerUnit}px`;
+    el("scaletext").textContent = `${fmt(span)} units`;
+  }
+
+  /* ---- Compare ---------------------------------------------------------
+     Two surveys drawn at different camera widths are not comparable side by
+     side; matching scale shrinks the earlier one by the ratio of the two
+     cameras so a given distance means the same thing in both panes. */
+  let comparing = false;
+
+  function paintPair() {
+    const a = frames[+el("scrubA").value];
+    const b = frames[current];
+    el("plateA").src = a.image;
+    el("plateB").src = b.image;
+    el("dateA").textContent = a.date;
+    el("dateB").textContent = b.date;
+    el("locA").textContent = `${fmt(a.loc)} lines`;
+    el("locB").textContent = `${fmt(b.loc)} lines`;
+
+    const matched = el("match").checked && a.camera && b.camera;
+    const widest = matched ? Math.max(a.camera, b.camera) : 1;
+    el("plateA").style.transform = matched ? `scale(${a.camera / widest})` : "none";
+    el("plateB").style.transform = matched ? `scale(${b.camera / widest})` : "none";
+
+    const change = b.loc - a.loc;
+    const factor = a.loc ? b.loc / a.loc : 0;
+    el("growth").textContent = a.index === b.index ? "same survey"
+      : `${change >= 0 ? "+" : ""}${fmt(change)} lines · ${factor.toFixed(2)}× in ` +
+        `${Math.abs(b.index - a.index)} surveys`;
+  }
+
+  function setComparing(next) {
+    comparing = next;
+    el("compare").setAttribute("aria-pressed", String(next));
+    el("compare").textContent = next ? "Single" : "Compare";
+    el("pair").hidden = !next;
+    el("comparebar").hidden = !next;
+    viewport.hidden = next;
+    if (next) { setPlaying(false); paintPair(); }
+  }
+
+  el("scrubA").max = String(frames.length - 1);
+  el("scrubA").value = "0";
+  el("compare").addEventListener("click", () => setComparing(!comparing));
+  el("scrubA").addEventListener("input", paintPair);
+  el("match").addEventListener("change", paintPair);
+
   addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT") return;
     const keys = { ArrowLeft: -1, ArrowRight: 1, Home: -1e9, End: 1e9 };
+    const zooms = { "+": 1.4, "=": 1.4, "-": 1 / 1.4, _: 1 / 1.4 };
     if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); setPlaying(!playing); }
     else if (e.key in keys) { e.preventDefault(); setPlaying(false); show(current + keys[e.key]); }
+    else if (e.key in zooms) { e.preventDefault(); zoomAt(zooms[e.key]); }
+    else if (e.key === "0") resetView();
+    else if (e.key === "f") el("full").click();
+    else if (e.key === "c") el("compare").click();
   });
 
   show(frames.length - 1);
+  applyView();
   prefetch();
 })();
 </script>

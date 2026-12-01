@@ -60,6 +60,12 @@ def update(atlas: Atlas, deltas: dict[str, int], world: World, unit: float,
     if field is None or field.shape != shape:
         # A re-projection changes world scale; start clean rather than smear it.
         field = np.zeros(shape, dtype=np.float32)
+    # A world that grew leaves the stored scars on the old scale; resample them
+    # onto the current frame instead of letting every past deletion drift.
+    if atlas.scar_world and abs(atlas.scar_world - world.half_h) > 1e-6:
+        previous = World(half_h=atlas.scar_world, width=world.width, height=world.height)
+        field = sample_into(field, previous, world)
+    atlas.scar_world = world.half_h
     field = field * healing
 
     for path, delta in deltas.items():

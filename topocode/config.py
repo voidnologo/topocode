@@ -49,7 +49,10 @@ class Config:
     index_every: int = 5             # heavier labelled contour every Nth
     sea_level: float = 0.0
     scar_healing: float = 0.94       # scar depth retained per run
-    world_headroom: float = 1.32      # spare room so growth needs no re-projection
+    # Calibration lays the final snapshot out in one pass, but a replay builds
+    # it up incrementally and sprawls further, so the world has to allow for
+    # more than the calibrated extent or the camera clamps and crops.
+    world_headroom: float = 1.80
     # Per-project map state. Relative to the working directory by default so
     # the tool never writes into its own checkout; point it somewhere private
     # when the codebase is.
