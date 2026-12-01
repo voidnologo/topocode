@@ -1,0 +1,17 @@
+# Copy this per project. Everything but `name` and `root` has a usable default.
+[project]
+name = "example"
+root = "~/code/example"
+analyzer = "python"
+
+include_tests = true       # tests are first-party code; they get their own region
+min_loc = 8                # below this a file is a rock, not a landform
+quality = "standard"       # draft | standard | high
+theme = "blueprint"        # blueprint (dark sheet) | usgs (paper)
+contour_interval = 25.0
+index_every = 5
+scar_healing = 0.94        # fraction of a deletion scar's depth kept per survey
+
+# Where positions, scars and rendered sheets are kept. Point this somewhere
+# private when the codebase is.
+# state_dir = "~/code/example-maps/atlases"

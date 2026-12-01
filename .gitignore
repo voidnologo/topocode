@@ -1,0 +1,11 @@
+# Generated map state and rendered sheets live wherever a project's
+# state_dir points. Never commit them to the tool's own repo.
+atlases/
+samples/
+viewer-build/
+
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.DS_Store
