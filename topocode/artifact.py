@@ -55,7 +55,12 @@ def build(manifest_path: Path, sheets_dir: Path, out_dir: Path, width: int = 200
 
     payload = json.dumps({"project": manifest["project"], "frames": prepared},
                          separators=(",", ":"))
-    page = TEMPLATE.read_text().replace(PLACEHOLDER, payload)
+    # The <title> names the artifact wherever it is listed, so it carries the
+    # project rather than the template's placeholder.
+    name = manifest["project"].replace("-", " ").replace("_", " ").title()
+    page = (TEMPLATE.read_text()
+            .replace("<title>Code Topography</title>", f"<title>{name} Code Topography</title>")
+            .replace(PLACEHOLDER, payload))
     (out_dir / "index.html").write_text(page)
 
     return {"frames": len(prepared), "images_bytes": total,
