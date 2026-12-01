@@ -105,7 +105,8 @@
           font-size: .65rem; color: var(--dim); letter-spacing: .05em;
           background: rgba(10, 13, 18, .72); padding: 4px 8px; border-radius: 2px;
           opacity: 0; transition: opacity .18s ease; pointer-events: none; }
-  .plate:hover .hint { opacity: 1; }
+  .plate:hover .hint, .hint.sticky { opacity: 1; }
+  .hint.sticky { color: var(--flag); }
 
   .pair { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 1fr 1fr;
           gap: 1px; background: var(--line); border: 1px solid var(--line);
@@ -241,7 +242,7 @@
         <button id="full" title="Fullscreen (f)">Fullscreen</button>
       </div>
       <div class="scalebar" id="scalebar" hidden><i></i><span id="scaletext"></span></div>
-      <div class="hint" id="hint">Scroll to zoom · drag to pan · double-click to reset</div>
+      <div class="hint" id="hint">Scroll or + to zoom in, then drag to pan</div>
     </div>
 
     <div class="pair" id="pair" hidden>
@@ -526,6 +527,7 @@
       `translate(${view.x}px, ${view.y}px) scale(${view.scale * anim.scale})`;
     viewport.classList.toggle("zoomed", view.scale > 1.001);
     el("zoomlevel").textContent = `${Math.round(view.scale * 100)}%`;
+    tellUser();
     drawScale();
   }
 
@@ -547,18 +549,24 @@
 
   viewport.addEventListener("wheel", (e) => {
     e.preventDefault();
-    zoomAt(Math.exp(-e.deltaY * 0.0022), e.clientX, e.clientY);
+    zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.009 : 0.0022)), e.clientX, e.clientY);
   }, { passive: false });
 
   let dragFrom = null;
+  let dragged = false;
   viewport.addEventListener("pointerdown", (e) => {
     if (view.scale <= 1.001 || e.button !== 0) return;
-    dragFrom = { x: e.clientX - view.x, y: e.clientY - view.y };
+    if (e.target.closest(".tools") || e.target.closest(".flags")) return;
+    dragFrom = { x: e.clientX - view.x, y: e.clientY - view.y, from: [e.clientX, e.clientY] };
+    dragged = false;
     viewport.setPointerCapture(e.pointerId);
     viewport.classList.add("dragging");
   });
   viewport.addEventListener("pointermove", (e) => {
     if (!dragFrom) return;
+    if (Math.hypot(e.clientX - dragFrom.from[0], e.clientY - dragFrom.from[1]) > 3) {
+      dragged = true;
+    }
     view.x = e.clientX - dragFrom.x;
     view.y = e.clientY - dragFrom.y;
     applyView();
@@ -567,6 +575,8 @@
     viewport.addEventListener(stop, () => {
       dragFrom = null;
       viewport.classList.remove("dragging");
+      // Let the click that ends this drag pass before clearing the guard.
+      setTimeout(() => { dragged = false; }, 0);
     });
   }
   viewport.addEventListener("dblclick", (e) => {
@@ -777,12 +787,25 @@
   function setPlanting(next) {
     planting = next;
     el("planting").setAttribute("aria-pressed", String(next));
+    el("planting").textContent = next ? "Cancel" : "Flag";
     viewport.classList.toggle("planting", next);
+    tellUser();
+  }
+
+  function tellUser() {
+    const hint = el("hint");
+    hint.classList.toggle("sticky", planting);
+    if (planting) { hint.textContent = "Click anywhere on the map to plant a flag"; return; }
+    hint.textContent = view.scale > 1.001
+      ? "Drag to pan · scroll to zoom · double-click to reset"
+      : "Scroll or + to zoom in, then drag to pan";
   }
 
   el("planting").addEventListener("click", () => setPlanting(!planting));
   viewport.addEventListener("click", (e) => {
-    if (planting && e.target.closest(".flags") === null) plantAt(e.clientX, e.clientY);
+    if (!planting || dragged) return;
+    if (e.target.closest(".tools") || e.target.closest(".flags")) return;
+    plantAt(e.clientX, e.clientY);
   });
 
   loadFlags();
