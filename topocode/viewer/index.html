@@ -330,7 +330,7 @@
       `<span class="when">${f.date}</span>` +
       `<span class="what">${escape(f.headline)}</span>` +
       `<span class="delta">+${fmt(f.gained)} / -${fmt(f.lost)} · ${fmt(f.loc)} lines</span>`;
-    row.addEventListener("click", () => show(f.index, true));
+    row.addEventListener("click", () => show(f.index, { fromClick: true }));
     log.appendChild(row);
   });
 
@@ -357,9 +357,7 @@
     }
   }
 
-  function show(index, fromClick) {
-    index = Math.max(0, Math.min(frames.length - 1, index));
-    if (index === current) return;
+  function paint(index, fromClick) {
     current = index;
     const f = frames[index];
 
@@ -389,9 +387,54 @@
     load(index).then(() => { if (current === index) el("shimmer").hidden = true; });
   }
 
-  function tick() {
+  /* A survey drawn at a wider camera than the last one jumps in apparent size,
+     and the jump is indistinguishable from the land itself changing. Shrinking
+     the outgoing sheet to its new relative size first, then swapping, makes the
+     widening legible and shows how much ground was added. */
+  function retune(index, fromClick) {
+    const from = frames[current], to = frames[index];
+    const ratio = (from && from.camera && to && to.camera) ? from.camera / to.camera : 1;
+    if (Math.abs(ratio - 1) < 0.012 || stillness.matches) {
+      paint(index, fromClick);
+      return Promise.resolve();
+    }
+    const token = ++animToken;
+    const started = performance.now();
+    const span = 460;
+    return new Promise((settled) => {
+      function frame(now) {
+        if (token !== animToken) return settled();
+        const t = Math.min(1, (now - started) / span);
+        const eased = 1 - Math.pow(1 - t, 3);
+        anim.scale = 1 + (ratio - 1) * eased;
+        applyView();
+        if (t < 1) return requestAnimationFrame(frame);
+        anim.scale = 1;
+        paint(index, fromClick);      // the new sheet lands at the size just reached
+        applyView();
+        settled();
+      }
+      requestAnimationFrame(frame);
+    });
+  }
+
+  function show(index, options = {}) {
+    index = Math.max(0, Math.min(frames.length - 1, index));
+    if (index === current) return Promise.resolve();
+    if (!options.animate) {
+      animToken += 1;                 // cancel any transition still running
+      anim.scale = 1;
+      paint(index, options.fromClick);
+      applyView();
+      return Promise.resolve();
+    }
+    return retune(index, options.fromClick);
+  }
+
+  async function tick() {
     if (!playing) return;
-    show(current >= frames.length - 1 ? 0 : current + 1);
+    await show(current >= frames.length - 1 ? 0 : current + 1, { animate: true });
+    if (!playing) return;
     timer = setTimeout(tick, 1000 / fps);
   }
 
@@ -404,8 +447,8 @@
   }
 
   el("play").addEventListener("click", () => setPlaying(!playing));
-  el("back").addEventListener("click", () => { setPlaying(false); show(current - 1); });
-  el("fwd").addEventListener("click", () => { setPlaying(false); show(current + 1); });
+  el("back").addEventListener("click", () => { setPlaying(false); show(current - 1, { animate: true }); });
+  el("fwd").addEventListener("click", () => { setPlaying(false); show(current + 1, { animate: true }); });
   el("scrub").addEventListener("input", (e) => { setPlaying(false); show(+e.target.value); });
   for (const b of document.querySelectorAll(".rate button")) {
     b.addEventListener("click", () => {
@@ -422,7 +465,10 @@
   const viewport = el("viewport");
   const plate = el("plate");
   const view = { scale: 1, x: 0, y: 0 };
+  const anim = { scale: 1 };
+  let animToken = 0;
   const MIN_SCALE = 1, MAX_SCALE = 10;
+  const stillness = matchMedia("(prefers-reduced-motion: reduce)");
 
   function clampPan() {
     const box = viewport.getBoundingClientRect();
@@ -435,7 +481,7 @@
   function applyView() {
     clampPan();
     plate.style.transform =
-      `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
+      `translate(${view.x}px, ${view.y}px) scale(${view.scale * anim.scale})`;
     viewport.classList.toggle("zoomed", view.scale > 1.001);
     el("zoomlevel").textContent = `${Math.round(view.scale * 100)}%`;
     drawScale();
@@ -577,14 +623,18 @@
     const keys = { ArrowLeft: -1, ArrowRight: 1, Home: -1e9, End: 1e9 };
     const zooms = { "+": 1.4, "=": 1.4, "-": 1 / 1.4, _: 1 / 1.4 };
     if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); setPlaying(!playing); }
-    else if (e.key in keys) { e.preventDefault(); setPlaying(false); show(current + keys[e.key]); }
+    else if (e.key in keys) {
+      e.preventDefault();
+      setPlaying(false);
+      show(current + keys[e.key], { animate: Math.abs(keys[e.key]) === 1 });
+    }
     else if (e.key in zooms) { e.preventDefault(); zoomAt(zooms[e.key]); }
     else if (e.key === "0") resetView();
     else if (e.key === "f") el("full").click();
     else if (e.key === "c") el("compare").click();
   });
 
-  show(frames.length - 1);
+  paint(frames.length - 1);
   applyView();
   prefetch();
 })();
