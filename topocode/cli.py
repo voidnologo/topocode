@@ -309,8 +309,8 @@ def main() -> None:
     art = sub.add_parser("artifact", help="package the history into a shareable viewer")
     art.add_argument("--config", required=True)
     art.add_argument("--out")
-    art.add_argument("--width", type=int, default=1500)
-    art.add_argument("--quality", type=int, default=72)
+    art.add_argument("--width", type=int, default=2000)
+    art.add_argument("--quality", type=int, default=80)
     art.set_defaults(func=cmd_artifact)
 
     new = sub.add_parser("init", help="write a project config")

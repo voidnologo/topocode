@@ -39,8 +39,8 @@ def trim(frame: dict) -> dict:
     }
 
 
-def build(manifest_path: Path, sheets_dir: Path, out_dir: Path, width: int = 1500,
-          quality: int = 72) -> dict:
+def build(manifest_path: Path, sheets_dir: Path, out_dir: Path, width: int = 2000,
+          quality: int = 80) -> dict:
     manifest = json.loads(manifest_path.read_text())
     frames_dir = out_dir / "frames"
     shutil.rmtree(out_dir, ignore_errors=True)
