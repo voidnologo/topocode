@@ -192,3 +192,34 @@ class TestIncrementalSurveys:
         assert not _stale(sheet, packaged)
         os.utime(sheet, (3, 3))
         assert _stale(sheet, packaged)
+
+
+class TestSheetMapping:
+    def test_a_collarless_sheet_fills_the_frame(self, tmp_path):
+        """The viewer places markers from world coordinates, which only works
+        if the raster covers the whole image.
+
+        With the collar the axes is shorter than the figure, so imshow's equal
+        aspect insets the map about four percent down each side — close enough
+        to look right, wrong enough to misplace a flag.
+        """
+        import numpy as np
+        from PIL import Image
+        from topocode.hydrology import drainage
+        from topocode.render import draw
+
+        land = np.full((90, 160), 300.0, dtype=np.float32)
+        water = drainage(land)
+        meta = {"title": "t", "subtitle": "s", "date": "d", "census": "c"}
+
+        def land_span(collar: bool) -> float:
+            out = tmp_path / f"collar-{collar}.png"
+            draw(land, water, [], meta, out, collar=collar, dpi=40, aspect=(16, 9))
+            with Image.open(out) as sheet:
+                frame = np.asarray(sheet.convert("L"), dtype=float)
+            row = frame[frame.shape[0] // 2]
+            lit = np.flatnonzero(row > 18)          # land is tinted above the page ground
+            return (lit.max() - lit.min() + 1) / len(row) if lit.size else 0.0
+
+        assert land_span(collar=False) > 0.98
+        assert land_span(collar=True) < 0.96
