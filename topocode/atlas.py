@@ -60,10 +60,18 @@ class Atlas:
                              tombstone=v.get("tombstone", False))
                    for key, v in raw.get("nodes", {}).items()},
         )
-        scar_file = directory / "scars.npy"
-        if scar_file.exists():
-            atlas.scars = np.load(scar_file)
+        atlas.scars = cls._load_scars(directory)
         return atlas
+
+    @staticmethod
+    def _load_scars(directory: Path) -> np.ndarray | None:
+        """Scars are mostly zeros, so they are stored compressed."""
+        packed = directory / "scars.npz"
+        if packed.exists():
+            with np.load(packed) as bundle:
+                return bundle["scars"]
+        legacy = directory / "scars.npy"
+        return np.load(legacy) if legacy.exists() else None
 
     def save(self, directory: Path) -> None:
         directory.mkdir(parents=True, exist_ok=True)
@@ -81,7 +89,8 @@ class Atlas:
         }
         (directory / "atlas.json").write_text(json.dumps(payload, indent=1))
         if self.scars is not None:
-            np.save(directory / "scars.npy", self.scars)
+            np.savez_compressed(directory / "scars.npz", scars=self.scars)
+            (directory / "scars.npy").unlink(missing_ok=True)
 
     def absolute(self, path: str) -> tuple[float, float]:
         """Sum local offsets from the root down to this node."""
