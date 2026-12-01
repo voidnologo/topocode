@@ -18,6 +18,7 @@
     --dim: #57667a;
     --water: #7fa8c9;
     --loss: #c0876c;
+    --flag: #e8c879;
     --sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
     --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
     color-scheme: dark;
@@ -53,9 +54,36 @@
            touch-action: none; }
   .plate.zoomed { cursor: grab; }
   .plate.dragging { cursor: grabbing; }
-  .plate .frame { width: 100%; height: 100%; display: block; object-fit: contain;
-                  background: var(--sheet); transform-origin: center center;
-                  will-change: transform; user-select: none; -webkit-user-drag: none; }
+  /* Sized in script to the drawn sheet, so a percentage inside it is a fixed
+     point on the map. The zoom and pan transform lives here, which means flags
+     travel with the ground rather than needing their own maths. */
+  .canvas { position: absolute; transform-origin: center center; will-change: transform; }
+  .plate .frame { width: 100%; height: 100%; display: block; background: var(--sheet);
+                  user-select: none; -webkit-user-drag: none; }
+  .plate.planting { cursor: crosshair; }
+
+  .flags { position: absolute; inset: 0; pointer-events: none; }
+  .flags button { position: absolute; transform: translate(-2px, -100%); padding: 0;
+                  background: none; border: 0; pointer-events: auto; cursor: pointer;
+                  display: flex; align-items: flex-start; gap: 0; line-height: 1; }
+  .flags .pin { width: 1px; height: 17px; background: var(--flag);
+                box-shadow: 0 0 0 .5px rgba(10, 13, 18, .85); }
+  .flags .pennant { background: var(--flag); color: #10151b; font-family: var(--mono);
+                    font-size: .62rem; letter-spacing: .03em; padding: 1px 5px 2px;
+                    white-space: nowrap; max-width: 150px; overflow: hidden;
+                    text-overflow: ellipsis; border-radius: 0 2px 2px 0; }
+  .flags button:hover .pennant { background: #fff; }
+
+  .flaglist { list-style: none; margin: 0; padding: 0; }
+  .flaglist li { display: flex; align-items: center; gap: 7px; padding: 5px 0;
+                 border-bottom: 1px solid var(--line-soft); }
+  .flaglist .dot { width: 7px; height: 7px; background: var(--flag); flex: 0 0 auto; }
+  .flaglist input { flex: 1; min-width: 0; background: none; border: 0; color: var(--fg);
+                    font: inherit; font-size: .8rem; padding: 2px 0; }
+  .flaglist input:focus { outline: 1px solid var(--line); outline-offset: 2px; }
+  .flaglist .drop { background: none; border: 0; color: var(--dim); padding: 2px 5px;
+                    cursor: pointer; font-size: .9rem; line-height: 1; }
+  .flaglist .drop:hover { color: var(--loss); }
   .shimmer { position: absolute; inset: 0; display: grid; place-items: center;
              color: var(--dim); font-family: var(--mono); font-size: .78rem;
              letter-spacing: .08em; pointer-events: none; }
@@ -200,12 +228,16 @@
     </header>
 
     <div class="plate" id="viewport">
-      <img class="frame" id="plate" alt="Topographic survey of the codebase" draggable="false">
+      <div class="canvas" id="canvas">
+        <img class="frame" id="plate" alt="Topographic survey of the codebase" draggable="false">
+        <div class="flags" id="flags"></div>
+      </div>
       <div class="shimmer" id="shimmer" hidden>LOADING SHEET</div>
       <div class="tools">
         <button id="zoomout" title="Zoom out (-)" aria-label="Zoom out">&minus;</button>
         <button id="zoomlevel" title="Reset view (0)">100%</button>
         <button id="zoomin" title="Zoom in (+)" aria-label="Zoom in">+</button>
+        <button id="planting" aria-pressed="false" title="Plant a flag (g)">Flag</button>
         <button id="full" title="Fullscreen (f)">Fullscreen</button>
       </div>
       <div class="scalebar" id="scalebar" hidden><i></i><span id="scaletext"></span></div>
@@ -263,6 +295,12 @@
       <ul class="events" id="events"></ul>
     </section>
 
+    <section id="flagsection" hidden>
+      <h2>Flags</h2>
+      <ul class="flaglist" id="flaglist"></ul>
+      <p class="note">Flags hold a fixed point on the ground. Scrub the timeline and they stay put while the land around them changes.</p>
+    </section>
+
     <section style="display:flex;flex-direction:column;min-height:0;flex:1 1 auto">
       <h2>Field log</h2>
       <div class="log" id="log"></div>
@@ -276,6 +314,7 @@
       <p><b>Rivers &amp; basins</b>Drainage of the terrain itself. Where code was deleted the ground was cut, so it fills as a lake or incises a canyon.</p>
       <p><b>Position</b>Fixed between surveys. A package keeps its place; new neighbours wedge in and nudge it, a little per survey.</p>
       <p><b>Scale bar</b>The view widens as the codebase grows, so the bar covers more ground each year. Use Compare to put two surveys on one scale.</p>
+      <p><b>Flags</b>Planted on the ground, not on the picture. A flag holds a world coordinate, and because module positions are fixed between surveys it marks the same place in every one. Flags are kept in your browser only.</p>
       <p><b>The log</b>Reports the shape of each survey — packages arriving, growing, shrinking. Derived from the code, not from commit messages.</p>
     </details>
   </aside>
@@ -382,7 +421,9 @@
     }
     const active = log.querySelector('[aria-current="true"]');
     if (active && !fromClick) active.scrollIntoView({ block: "nearest" });
+    layoutCanvas();
     drawScale();
+    placeFlags();
     if (comparing) paintPair();
     load(index).then(() => { if (current === index) el("shimmer").hidden = true; });
   }
@@ -464,6 +505,7 @@
      massif while scrubbing is the most useful thing you can do with a series. */
   const viewport = el("viewport");
   const plate = el("plate");
+  const canvas = el("canvas");
   const view = { scale: 1, x: 0, y: 0 };
   const anim = { scale: 1 };
   let animToken = 0;
@@ -480,7 +522,7 @@
 
   function applyView() {
     clampPan();
-    plate.style.transform =
+    canvas.style.transform =
       `translate(${view.x}px, ${view.y}px) scale(${view.scale * anim.scale})`;
     viewport.classList.toggle("zoomed", view.scale > 1.001);
     el("zoomlevel").textContent = `${Math.round(view.scale * 100)}%`;
@@ -551,7 +593,8 @@
     el("full").textContent = document.fullscreenElement ? "Exit" : "Fullscreen";
     requestAnimationFrame(applyView);
   });
-  addEventListener("resize", applyView);
+  addEventListener("resize", () => { layoutCanvas(); applyView(); placeFlags(); });
+  plate.addEventListener("load", () => { layoutCanvas(); placeFlags(); });
 
   /* ---- Scale bar -------------------------------------------------------
      World units are the layout's own: a module's radius is the square root of
@@ -561,12 +604,9 @@
 
   function drawScale() {
     const f = frames[current];
-    const box = viewport.getBoundingClientRect();
+    const box = canvas.getBoundingClientRect();
     if (!f || !f.camera || !box.height) { el("scalebar").hidden = true; return; }
-    // The sheet is 16:9 and letterboxed into the viewport, so the drawn map
-    // height is whichever of the two fits.
-    const drawnHeight = Math.min(box.height, box.width * 9 / 16);
-    const pixelsPerUnit = (drawnHeight / (2 * f.camera)) * view.scale;
+    const pixelsPerUnit = box.height / (2 * f.camera);
     const span = LADDER.find((u) => u * pixelsPerUnit > box.width * 0.13)
                  ?? LADDER[LADDER.length - 1];
     el("scalebar").hidden = false;
@@ -618,6 +658,136 @@
   el("scrubA").addEventListener("input", paintPair);
   el("match").addEventListener("change", paintPair);
 
+
+  /* ---- Flags -----------------------------------------------------------
+     A flag holds a world coordinate, not a pixel. That only means anything
+     because the atlas fixes module positions between surveys: the same world
+     coordinate is the same ground in the first sheet and the last. Converting
+     to the screen is two multiplications against the survey's own camera, so
+     the markers can be replaced on every frame without any cost worth
+     measuring. They live in this browser only — each viewer plants their own. */
+  const FLAG_KEY = `topocode:flags:${DATA.project}`;
+  let flags = [];
+  let planting = false;
+
+  function sheetAspect() {
+    return (plate.naturalWidth && plate.naturalHeight)
+      ? plate.naturalWidth / plate.naturalHeight : 16 / 9;
+  }
+
+  function layoutCanvas() {
+    const box = viewport.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    const ratio = sheetAspect();
+    let width = box.width, height = width / ratio;
+    if (height > box.height) { height = box.height; width = height * ratio; }
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
+    canvas.style.left = `${(box.width - width) / 2}px`;
+    canvas.style.top = `${(box.height - height) / 2}px`;
+  }
+
+  function loadFlags() {
+    try { flags = JSON.parse(localStorage.getItem(FLAG_KEY) || "[]"); }
+    catch { flags = []; }
+  }
+
+  function saveFlags() {
+    try { localStorage.setItem(FLAG_KEY, JSON.stringify(flags)); } catch { /* private window */ }
+  }
+
+  // World coordinates are centred on the origin and the sheet is 2*camera tall.
+  function toFraction(flag, camera) {
+    const halfWide = camera * sheetAspect();
+    return { u: 0.5 + flag.x / (2 * halfWide), v: 0.5 + flag.y / (2 * camera) };
+  }
+
+  function fromFraction(u, v, camera) {
+    const halfWide = camera * sheetAspect();
+    return { x: (u - 0.5) * 2 * halfWide, y: (v - 0.5) * 2 * camera };
+  }
+
+  function placeFlags() {
+    const camera = frames[current] && frames[current].camera;
+    el("flags").innerHTML = "";
+    el("flagsection").hidden = flags.length === 0;
+    if (!camera) return;
+    for (const flag of flags) {
+      const { u, v } = toFraction(flag, camera);
+      const marker = document.createElement("button");
+      marker.style.left = `${u * 100}%`;
+      marker.style.top = `${v * 100}%`;
+      marker.title = `${flag.name} — click to remove`;
+      marker.innerHTML = `<span class="pin"></span><span class="pennant">${escape(flag.name)}</span>`;
+      marker.addEventListener("click", (e) => { e.stopPropagation(); removeFlag(flag.id); });
+      el("flags").appendChild(marker);
+    }
+  }
+
+  function renderFlagList() {
+    const list = el("flaglist");
+    list.innerHTML = "";
+    el("flagsection").hidden = flags.length === 0;
+    for (const flag of flags) {
+      const row = document.createElement("li");
+      const field = document.createElement("input");
+      field.value = flag.name;
+      field.setAttribute("aria-label", "Flag name");
+      field.addEventListener("input", () => {
+        flag.name = field.value.slice(0, 40);
+        saveFlags();
+        placeFlags();
+      });
+      const drop = document.createElement("button");
+      drop.className = "drop";
+      drop.textContent = "×";
+      drop.title = "Remove this flag";
+      drop.addEventListener("click", () => removeFlag(flag.id));
+      row.innerHTML = '<span class="dot"></span>';
+      row.append(field, drop);
+      list.appendChild(row);
+    }
+  }
+
+  function removeFlag(id) {
+    flags = flags.filter((f) => f.id !== id);
+    saveFlags();
+    placeFlags();
+    renderFlagList();
+  }
+
+  function plantAt(clientX, clientY) {
+    const camera = frames[current] && frames[current].camera;
+    if (!camera) return;
+    // The canvas carries the zoom transform, so its live rect already accounts
+    // for it and the click converts straight to a fraction of the sheet.
+    const box = canvas.getBoundingClientRect();
+    const u = (clientX - box.left) / box.width;
+    const v = (clientY - box.top) / box.height;
+    if (u < 0 || u > 1 || v < 0 || v > 1) return;
+    const spot = fromFraction(u, v, camera);
+    flags.push({ id: `${Date.now()}-${flags.length}`, x: spot.x, y: spot.y,
+                 name: `Flag ${flags.length + 1}` });
+    saveFlags();
+    placeFlags();
+    renderFlagList();
+    setPlanting(false);
+  }
+
+  function setPlanting(next) {
+    planting = next;
+    el("planting").setAttribute("aria-pressed", String(next));
+    viewport.classList.toggle("planting", next);
+  }
+
+  el("planting").addEventListener("click", () => setPlanting(!planting));
+  viewport.addEventListener("click", (e) => {
+    if (planting && e.target.closest(".flags") === null) plantAt(e.clientX, e.clientY);
+  });
+
+  loadFlags();
+  renderFlagList();
+
   addEventListener("keydown", (e) => {
     if (e.target.tagName === "INPUT") return;
     const keys = { ArrowLeft: -1, ArrowRight: 1, Home: -1e9, End: 1e9 };
@@ -632,10 +802,13 @@
     else if (e.key === "0") resetView();
     else if (e.key === "f") el("full").click();
     else if (e.key === "c") el("compare").click();
+    else if (e.key === "g") el("planting").click();
   });
 
   paint(frames.length - 1);
+  layoutCanvas();
   applyView();
+  placeFlags();
   prefetch();
 })();
 </script>
