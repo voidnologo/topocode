@@ -48,7 +48,11 @@ class Config:
     contour_interval: float = 25.0   # metres between minor contours
     index_every: int = 5             # heavier labelled contour every Nth
     sea_level: float = 0.0
-    scar_healing: float = 0.94       # scar depth retained per run
+    # Rivers are drainage of the synthesized surface. They read as cartography
+    # but encode no property of the code, and a reader will reasonably assume
+    # they mean data or call flow. Off unless a project wants the texture.
+    draw_rivers: bool = False
+    scar_healing: float = 0.90       # scar depth retained per run
     # Calibration lays the final snapshot out in one pass, but a replay builds
     # it up incrementally and sprawls further, so the world has to allow for
     # more than the calibrated extent or the camera clamps and crops.

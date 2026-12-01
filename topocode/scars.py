@@ -16,7 +16,7 @@ from scipy import ndimage
 from .atlas import Atlas
 from .terrain import LOC_REF, PEAK_METRES, World, organic_distance
 
-SCAR_DEPTH = 0.85        # depth of a scar relative to the peak the code supported
+SCAR_DEPTH = 0.45        # depth of a scar relative to the peak the code supported
 SCAR_SPREAD = 1.45       # scars are wider than the landform they replaced
 
 

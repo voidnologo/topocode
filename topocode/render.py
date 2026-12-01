@@ -122,7 +122,8 @@ def margin_block(fig, ax, theme, meta) -> None:
 
 
 def draw(height: np.ndarray, water: dict, labels: list, meta: dict, out_path,
-         settled: np.ndarray | None = None,
+         settled: np.ndarray | None = None, scars: np.ndarray | None = None,
+         draw_rivers: bool = False,
          theme_name: str = "blueprint", sea_level: float = 0.0,
          interval: float = 25.0, index_every: int = 5,
          aspect: tuple[int, int] = (16, 9), dpi: int = 160) -> None:
@@ -143,7 +144,7 @@ def draw(height: np.ndarray, water: dict, labels: list, meta: dict, out_path,
     land = smooth > sea_level
 
     _draw_relief(ax, smooth, theme, land, sea_level)
-    _draw_water(ax, water, smooth, theme, land)
+    _draw_water(ax, water, theme, land, scars, draw_rivers)
     _draw_contours(ax, smooth, theme, land, sea_level, interval, index_every)
     place_labels(ax, labels, theme, None)
     margin_block(fig, ax, theme, meta)
@@ -162,15 +163,46 @@ def _draw_relief(ax, smooth, theme, land, sea_level) -> None:
               alpha=theme["shade"], interpolation="bilinear", zorder=2)
 
 
-def _draw_water(ax, water, smooth, theme, land) -> None:
-    """Standing water only where a closed basin actually holds it."""
+def inland_basins(land: np.ndarray) -> np.ndarray:
+    """Below-sea ground enclosed by land, as opposed to the open world outside.
+
+    Without this an inland basin renders as the page background and reads as a
+    hole punched through the sheet rather than as water.
+    """
+    below = ~land
+    labelled, count = ndimage.label(below)
+    if not count:
+        return np.zeros_like(below)
+    touching = set(labelled[0, :]) | set(labelled[-1, :])
+    touching |= set(labelled[:, 0]) | set(labelled[:, -1])
+    touching.discard(0)
+    return below & ~np.isin(labelled, list(touching))
+
+
+def _draw_water(ax, water, theme, land, scars, draw_rivers) -> None:
+    """Standing water marks deleted code.
+
+    Any dip in a synthesized surface will hold water, and drawing all of them
+    would put lakes on the map that mean nothing. Requiring a scar underneath
+    makes the rule legible: every lake is ground that code used to occupy.
+    """
     lake = (water["lake_depth"] > 4.0) & land
+    if scars is not None:
+        lake &= scars > 12.0
+    lake |= inland_basins(land)
     ax.imshow(np.ma.masked_where(~lake, lake.astype(float)),
               cmap=LinearSegmentedColormap.from_list("lake", [theme["lake"], theme["lake"]]),
               alpha=0.92, interpolation="nearest", zorder=3)
+    ax.contour(lake.astype(float), levels=[0.5], colors=theme["coast"],
+               linewidths=0.7, alpha=0.75, zorder=5)
 
+    if not draw_rivers:
+        return
     segments, widths = [], []
-    for points, flow in trace_rivers(water, land, threshold=760.0):
+    # Rivers route over the depression-filled surface, where a lake is solid
+    # ground, so they must be kept off standing water.
+    passable = land & ~lake
+    for points, flow in trace_rivers(water, passable, threshold=760.0):
         step = max(4, len(points) // 14)
         for start in range(0, len(points) - 1, step):
             piece = points[start:start + step + 1]
@@ -184,7 +216,9 @@ def _draw_water(ax, water, smooth, theme, land) -> None:
 
 
 def _draw_contours(ax, smooth, theme, land, sea_level, interval, index_every) -> None:
-    peak = float(smooth.max())
+    peak = float(np.nanmax(smooth))
+    if not np.isfinite(peak) or peak <= sea_level + interval:
+        return
     masked = np.ma.masked_where(~land, smooth)
     minor = np.arange(sea_level + interval, peak, interval)
     index = np.arange(sea_level, peak, interval * index_every)

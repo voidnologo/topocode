@@ -362,7 +362,7 @@ def apply_relief(fields: dict, scars: np.ndarray | None, sea_level: float) -> np
     # Rough code gets dissected ground; relief also grows with altitude, as it
     # does in real ranges where high ground is the most heavily worked.
     rough = np.clip(fields["rough"] / 0.35, 0.0, 1.6)
-    amplitude = 52.0 + 175.0 * rough * (0.30 + 0.70 * np.sqrt(altitude))
+    amplitude = 88.0 + 175.0 * rough * (0.30 + 0.70 * np.sqrt(altitude))
 
     # The empty world sits below sea level and the code rises out of it. Which
     # paradigm the blank area uses matters less than the contrast between

@@ -132,3 +132,22 @@ class TestExtraction:
         graph = PythonAnalyzer().analyze(tmp_path, ["pkg/core.py", "pkg/app.py"], min_loc=1)
         assert ("pkg/app.py", "pkg/core.py") in graph.edges
         assert graph.modules["pkg/core.py"].fan_in == 1
+
+
+class TestErosionStability:
+    def test_strong_diffusion_does_not_diverge(self):
+        """An explicit Laplacian is unstable above 0.25; creep is sub-stepped.
+
+        When it diverged the whole sheet came out empty, with no error raised
+        anywhere along the way.
+        """
+        from topocode.erosion import erode, hillslope_diffusion
+
+        rough = np.zeros((48, 48), dtype=np.float32)
+        rough[24, 24] = 500.0
+        smoothed = hillslope_diffusion(rough, rate=0.9)
+        assert np.isfinite(smoothed).all()
+        assert smoothed.max() < rough.max()
+
+        result = erode(rough, iterations=4, diffusion=0.9)
+        assert np.isfinite(result["height"]).all()

@@ -16,7 +16,7 @@ from . import scars
 from .artifact import build as build_artifact
 from .atlas import Atlas
 from .config import Config
-from .erosion import erode
+from .erosion import erode, erodibility_field
 from .extract import ANALYZERS, list_files, list_snapshots, materialize
 from .layout import assign_positions, build_tree, disc_radius
 from .model import CodeGraph
@@ -119,7 +119,10 @@ def build_map(config: Config, root: Path, label: str, when: str, out_path: Path,
     in_view = scars.sample_into(scar_field, stored, fields["world"])
 
     height = apply_relief(fields, in_view, config.sea_level)
-    result = erode(height, config.erosion_iters, config.sea_level)
+    # Ground with no code in it resists erosion, so the empty skirt does not
+    # develop a corrugation of identical rills.
+    resistance = erodibility_field(fields["rough"], base=0.062)
+    result = erode(height, config.erosion_iters, config.sea_level, resistance)
 
     lost = sum(-d for d in deltas.values() if d < 0)
     gained = sum(d for d in deltas.values() if d > 0)
@@ -134,7 +137,8 @@ def build_map(config: Config, root: Path, label: str, when: str, out_path: Path,
     labels = build_labels(graph, atlas, fields["world"], fields["centrality"])
     out_path.parent.mkdir(parents=True, exist_ok=True)
     draw(result["height"], result["water"], labels, meta, out_path,
-         settled=fields["base"], theme_name=config.theme, sea_level=config.sea_level,
+         settled=fields["base"], scars=in_view, draw_rivers=config.draw_rivers,
+         theme_name=config.theme, sea_level=config.sea_level,
          interval=config.contour_interval, index_every=config.index_every,
          aspect=config.aspect, dpi=config.dpi)
 

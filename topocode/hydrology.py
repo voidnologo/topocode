@@ -38,7 +38,7 @@ def drainage_jitter(shape: tuple[int, int]) -> np.ndarray:
 
 
 def fill_depressions(height: np.ndarray, epsilon: float = 1e-3,
-                     max_passes: int = 400) -> np.ndarray:
+                     max_passes: int | None = None) -> np.ndarray:
     """Planchon-Darboux: raise closed basins until every cell can drain.
 
     Vectorized rather than priority-flood because each pass is a handful of
@@ -49,6 +49,11 @@ def fill_depressions(height: np.ndarray, epsilon: float = 1e-3,
     filled[0, :], filled[-1, :] = height[0, :], height[-1, :]
     filled[:, 0], filled[:, -1] = height[:, 0], height[:, -1]
 
+    # Each pass propagates the fill one cell, so a larger grid needs more of
+    # them. Running out used to leave infinities in the surface, which then
+    # travelled through the slope term into the rendered elevations.
+    if max_passes is None:
+        max_passes = int(2.2 * sum(height.shape))
     jitter = drainage_jitter(height.shape) * epsilon
     for _ in range(max_passes):
         neighbour_min = np.full_like(filled, np.inf)
@@ -60,7 +65,9 @@ def fill_depressions(height: np.ndarray, epsilon: float = 1e-3,
         if np.allclose(updated, filled, rtol=0, atol=1e-6):
             return updated
         filled = updated
-    return filled
+    # Any cell the fill never reached falls back to its own elevation rather
+    # than staying infinite.
+    return np.where(np.isfinite(filled), filled, height)
 
 
 def flow_routing(filled: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
