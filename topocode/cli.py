@@ -176,6 +176,20 @@ def window_activity(root: Path, previous: str | None, rev: str) -> int:
         return 0
 
 
+def already_surveyed(config: Config) -> dict[str, dict]:
+    """Surveys recorded by an earlier run, keyed by revision.
+
+    A fortnightly cadence means one new sheet per run. Re-rendering the whole
+    history each time costs an hour and produces identical output, because the
+    map is a deterministic function of the code plus the atlas.
+    """
+    manifest = config.atlas_dir / "manifest.json"
+    if not manifest.exists():
+        return {}
+    frames = json.loads(manifest.read_text()).get("frames", [])
+    return {f["rev"]: f for f in frames if f.get("rev")}
+
+
 def cmd_history(args) -> None:
     config = Config.load(Path(args.config))
     _apply_overrides(config, args)
@@ -189,16 +203,33 @@ def cmd_history(args) -> None:
     if args.fresh:
         shutil.rmtree(config.atlas_dir, ignore_errors=True)
 
-    print("calibrating world extent against the final snapshot...")
-    with tempfile.TemporaryDirectory(prefix="topocode-cal-") as tmp:
-        final = materialize(config.root, snapshots[-1].rev, Path(tmp) / "src")
-        world_size = calibrate_world(config, final)
-    print(f"  world half-height {world_size:.0f} units")
+    surveyed = already_surveyed(config)
+    outstanding = [s for s in snapshots if s.rev not in surveyed]
+    print(f"{len(surveyed)} already surveyed · {len(outstanding)} to render")
+    if not outstanding:
+        print("nothing new since the last survey")
+        return
+
+    world_size = 0.0
+    if not surveyed:
+        print("calibrating world extent against the final snapshot...")
+        with tempfile.TemporaryDirectory(prefix="topocode-cal-") as tmp:
+            final = materialize(config.root, snapshots[-1].rev, Path(tmp) / "src")
+            world_size = calibrate_world(config, final)
+        print(f"  world half-height {world_size:.0f} units")
 
     # Replayed forward: the atlas is path-dependent, so positions must be
     # assigned in the order the code actually appeared.
     manifest, previous = [], None
     for number, snap in enumerate(snapshots, start=1):
+        done = surveyed.get(snap.rev)
+        if done:
+            # The atlas already carries this survey's effect, so replaying it
+            # would both waste the render and advance the state twice.
+            manifest.append({**done, "index": number - 1})
+            previous = snap.rev
+            continue
+
         activity = window_activity(config.root, previous, snap.rev)
         with tempfile.TemporaryDirectory(prefix="topocode-") as tmp:
             work = materialize(config.root, snap.rev, Path(tmp) / "src")
@@ -206,7 +237,7 @@ def cmd_history(args) -> None:
             census = build_map(config, work, snap.rev, snap.when.isoformat(), out,
                                calibrated=world_size)
         manifest.append({
-            "index": number - 1, "date": f"{snap.when:%Y-%m-%d}",
+            "index": number - 1, "date": f"{snap.when:%Y-%m-%d}", "rev": snap.rev,
             "sheet": out.name, "modules": census["modules"], "loc": census["loc"],
             "gained": census["gained"], "lost": census["lost"],
             "events": census["events"], "commit_count": activity,
@@ -258,7 +289,8 @@ def cmd_artifact(args) -> None:
         raise SystemExit("no manifest; run `topocode history` first")
     out = Path(args.out) if args.out else config.atlas_dir / "viewer"
     report = build_artifact(manifest, config.atlas_dir / "sheets", out,
-                            width=args.width, quality=args.quality)
+                            width=args.width, quality=args.quality,
+                            rebuild=args.rebuild)
     print(json.dumps({**report,
                       "images_mb": round(report["images_bytes"] / 1e6, 1),
                       "page_kb": round(report["page_bytes"] / 1e3, 1)}, indent=1))
@@ -317,6 +349,8 @@ def main() -> None:
     art.add_argument("--out")
     art.add_argument("--width", type=int, default=2000)
     art.add_argument("--quality", type=int, default=80)
+    art.add_argument("--rebuild", action="store_true",
+                     help="re-encode every frame instead of reusing packaged ones")
     art.set_defaults(func=cmd_artifact)
 
     new = sub.add_parser("init", help="write a project config")

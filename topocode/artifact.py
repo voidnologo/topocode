@@ -40,19 +40,53 @@ def trim(frame: dict) -> dict:
     }
 
 
+def frame_name(frame: dict, taken: set[str]) -> str:
+    """Stable per-survey filename.
+
+    Named for the survey rather than its position, so inserting or dropping a
+    survey does not silently repoint every packaged image at different ground.
+    """
+    stem = frame["date"]
+    name = f"{stem}.webp"
+    suffix = 2
+    while name in taken:
+        name = f"{stem}-{suffix}.webp"
+        suffix += 1
+    taken.add(name)
+    return name
+
+
 def build(manifest_path: Path, sheets_dir: Path, out_dir: Path, width: int = 2000,
-          quality: int = 80) -> dict:
+          quality: int = 80, rebuild: bool = False) -> dict:
     manifest = json.loads(manifest_path.read_text())
     frames_dir = out_dir / "frames"
-    shutil.rmtree(out_dir, ignore_errors=True)
-    frames_dir.mkdir(parents=True)
+    if rebuild:
+        shutil.rmtree(out_dir, ignore_errors=True)
+    frames_dir.mkdir(parents=True, exist_ok=True)
 
-    total = 0
-    prepared = []
+    total = encoded = reused = 0
+    prepared, taken, keep = [], set(), set()
     for frame in manifest["frames"]:
-        name = f"{frame['index']:04d}.webp"
-        total += encode_frame(sheets_dir / frame["sheet"], frames_dir / name, width, quality)
+        name = frame_name(frame, taken)
+        target = frames_dir / name
+        source = sheets_dir / frame["sheet"]
+        keep.add(name)
+
+        if target.exists() and not _stale(source, target):
+            reused += 1
+            total += target.stat().st_size
+        elif source.exists():
+            total += encode_frame(source, target, width, quality)
+            encoded += 1
+        else:
+            raise SystemExit(
+                f"survey {frame['date']} has neither a rendered sheet nor a "
+                f"packaged frame; re-run history for it")
         prepared.append(trim({**frame, "image": f"frames/{name}"}))
+
+    for stale in frames_dir.glob("*.webp"):
+        if stale.name not in keep:
+            stale.unlink()
 
     payload = json.dumps({"project": manifest["project"], "frames": prepared},
                          separators=(",", ":"))
@@ -64,5 +98,11 @@ def build(manifest_path: Path, sheets_dir: Path, out_dir: Path, width: int = 200
             .replace(PLACEHOLDER, payload))
     (out_dir / "index.html").write_text(page)
 
-    return {"frames": len(prepared), "images_bytes": total,
-            "page_bytes": len(page.encode()), "out": str(out_dir)}
+    return {"frames": len(prepared), "encoded": encoded, "reused": reused,
+            "images_bytes": total, "page_bytes": len(page.encode()),
+            "out": str(out_dir)}
+
+
+def _stale(source: Path, target: Path) -> bool:
+    """A packaged frame needs redoing only if its sheet was rendered later."""
+    return source.exists() and source.stat().st_mtime > target.stat().st_mtime

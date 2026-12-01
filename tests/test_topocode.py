@@ -151,3 +151,44 @@ class TestErosionStability:
 
         result = erode(rough, iterations=4, diffusion=0.9)
         assert np.isfinite(result["height"]).all()
+
+
+class TestIncrementalSurveys:
+    def test_already_surveyed_reads_revisions_from_the_manifest(self, tmp_path):
+        """A fortnightly run must render one sheet, not replay the history."""
+        import json
+        from topocode.cli import already_surveyed
+        from topocode.config import Config
+
+        config = Config(name="p", root=tmp_path, state_dir=tmp_path / "state")
+        config.atlas_dir.mkdir(parents=True)
+        (config.atlas_dir / "manifest.json").write_text(json.dumps({"frames": [
+            {"rev": "aaa", "date": "2026-01-01"}, {"rev": "bbb", "date": "2026-01-15"}]}))
+        assert set(already_surveyed(config)) == {"aaa", "bbb"}
+
+    def test_no_manifest_means_nothing_surveyed(self, tmp_path):
+        from topocode.cli import already_surveyed
+        from topocode.config import Config
+        assert already_surveyed(Config(name="p", root=tmp_path,
+                                       state_dir=tmp_path / "nope")) == {}
+
+    def test_frame_names_follow_the_survey_not_its_position(self):
+        """Index-based names repoint every packaged image if one survey moves."""
+        from topocode.artifact import frame_name
+        taken = set()
+        first = frame_name({"date": "2026-02-19"}, taken)
+        second = frame_name({"date": "2026-02-19"}, taken)
+        assert first == "2026-02-19.webp"
+        assert second == "2026-02-19-2.webp"
+
+    def test_packaged_frame_is_reused_until_its_sheet_is_newer(self, tmp_path):
+        import os
+        from topocode.artifact import _stale
+        sheet, packaged = tmp_path / "s.png", tmp_path / "s.webp"
+        sheet.write_bytes(b"x")
+        packaged.write_bytes(b"y")
+        os.utime(sheet, (1, 1))
+        os.utime(packaged, (2, 2))
+        assert not _stale(sheet, packaged)
+        os.utime(sheet, (3, 3))
+        assert _stale(sheet, packaged)
