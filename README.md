@@ -1,6 +1,20 @@
 # topocode
 
-Renders a codebase as a topographic map, and its git history as terraforming. Run it on a schedule and the series becomes an animation: mountains rise where code is written, canyons open where it is deleted, and the continent keeps its geography from one survey to the next.
+Renders a codebase as a topographic map, and its git history as terraforming. Run it on a schedule and the series becomes an animation: mountains rise where code is written, basins open where it is deleted, and the continent keeps its geography from one survey to the next.
+
+![A topographic survey of a codebase](docs/hero.png)
+
+<sub>One survey of a 15,000-line Python project. `src`, `tests`, `scripts` and `play` are distinct massifs; height is how much the rest of the codebase imports a module, area is its line count, and the lakes are code that was deleted.</sub>
+
+## Three months of a project, surveyed every three days
+
+![The same codebase growing over three months](docs/terraforming.gif)
+
+Positions hold still while the land changes. `src` is in the same place in the last frame as the first, so what you are watching is the codebase itself, not a layout being recomputed.
+
+![Three surveys side by side](docs/growth.png)
+
+<sub>9 modules / 2,505 lines · 51 modules / 13,597 lines · 89 modules / 15,559 lines. The camera widens as the project grows; the sheets carry a scale bar so the two are not confused.</sub>
 
 `DESIGN.md` has the full procedure and the reasoning behind each mapping. The short version:
 
@@ -10,8 +24,7 @@ Renders a codebase as a topographic map, and its git history as terraforming. Ru
 | Peak elevation | How many modules depend on it, scaled by size |
 | Terrain roughness | Branch points per line |
 | Ridges and saddles | Import edges, aggregated between packages |
-| Canyons, lakes | Code deleted since earlier surveys |
-| Rivers | Drainage of the synthesized terrain — emergent, never drawn |
+| Basins and lakes | Code deleted since earlier surveys |
 
 ## Use
 
@@ -28,7 +41,7 @@ artifact             package that series into a self-hosted viewer page
 animate              assemble rendered sheets into a GIF or MP4
 ```
 
-`artifact` emits a directory holding one HTML page and one image per survey, with a timeline scrubber and a log of what changed each period. It has no backend and no external calls, so it can be opened from disk, dropped on a static host, or published anywhere private.
+`artifact` emits a directory holding one HTML page and one image per survey: a timeline scrubber, zoom and pan to inspect a region, fullscreen, a side-by-side compare of any two surveys on a matched scale, and a log of what changed each period. It has no backend and makes no external calls, so it can be opened from disk, dropped on a static host, or published anywhere private.
 
 A new project needs a config and nothing else:
 
@@ -47,6 +60,8 @@ Three things persist between runs, in `atlases/<project>/`; everything else is r
 - **Positions.** Assigned once and kept. The layout is elastic rather than frozen: each node keeps a spring to where it was, a new module wedges in among whatever it depends on, and its neighbours give way — heavier packages less than light ones. Displacement is capped per run, so a massif drifts over months instead of jumping between frames.
 - **Scars.** Where code disappears, a depression is cut into a persistent raster and subtracted before erosion runs. Hydrology then acts on it: it fills as a lake, or breaches its rim and incises an outflow canyon. Nothing draws a canyon; the same code that carves every other valley carves this one. Scars heal slowly, so an old deletion softens into a valley while a recent one is a raw gash.
 - **World bounds and camera.** The world is fixed by a calibration pass against the project's final snapshot. The camera only ever widens, so land fills the sheet at every point in the timeline and the animation never appears to zoom back in.
+
+Water is tied to deletion: a basin only holds a lake where a scar sits under it, which gives the sheet a rule worth stating — every lake is ground that code used to occupy. Rivers are off by default. They are real drainage of the synthesized surface, but they encode no property of the code, and a reader will reasonably assume blue lines mean data or call flow.
 
 Erosion itself is deliberately **not** carried between runs — a weekly series would grind the world flat by December. History lives in the atlas, not in the heightfield. The same commit always produces the same map.
 
