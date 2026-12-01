@@ -14,7 +14,7 @@ Positions hold still while the land changes. `src` is in the same place in the l
 
 ![Three surveys side by side](docs/growth.png)
 
-<sub>9 modules / 2,505 lines · 51 modules / 13,597 lines · 89 modules / 15,559 lines. The camera widens as the project grows; the sheets carry a scale bar so the two are not confused.</sub>
+<sub>9 modules / 2,505 lines · 51 modules / 13,597 lines · 89 modules / 15,559 lines. The camera widens as the project grows, so growth and zoom-out look alike on a still sheet; the viewer draws a scale bar and can put two surveys on a matched scale.</sub>
 
 `DESIGN.md` has the full procedure and the reasoning behind each mapping. The short version:
 
