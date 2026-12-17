@@ -504,7 +504,12 @@
 
   async function tick() {
     if (!playing) return;
-    await show(current >= frames.length - 1 ? 0 : current + 1, { animate: true });
+    // Stop at the last survey rather than wrapping. Wrapping animated the
+    // camera from the final survey's width back down to the first one's, which
+    // read as a sudden zoom into the newest sheet and then a restart nobody
+    // asked for. A playback of the history should end on the history's end.
+    if (current >= frames.length - 1) { setPlaying(false); return; }
+    await show(current + 1, { animate: true });
     if (!playing) return;
     timer = setTimeout(tick, 1000 / fps);
   }
@@ -517,7 +522,13 @@
     if (next) timer = setTimeout(tick, 1000 / fps);
   }
 
-  el("play").addEventListener("click", () => setPlaying(!playing));
+  el("play").addEventListener("click", () => {
+    // Pressing play while parked on the last survey replays from the start,
+    // so the button is never a no-op once playback has run to the end. The
+    // jump back is unanimated: easing it is the zoom this just removed.
+    if (!playing && current >= frames.length - 1) show(0);
+    setPlaying(!playing);
+  });
   el("back").addEventListener("click", () => { setPlaying(false); show(current - 1, { animate: true }); });
   el("fwd").addEventListener("click", () => { setPlaying(false); show(current + 1, { animate: true }); });
   el("scrub").addEventListener("input", (e) => { setPlaying(false); show(+e.target.value); });
