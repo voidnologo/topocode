@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <title>Code Topography</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
@@ -7,6 +8,13 @@
      side rail. Below 900px the rail drops under the map and the page scrolls.
      Single dark theme on purpose — the sheets are dark plates and mounting
      them on light paper would fight the cartography. */
+  /* The hidden attribute has to beat the layout rules below. `.pair` sets
+     display:grid and `.comparebar` sets display:flex, and an author rule
+     outranks the user-agent `[hidden] { display: none }`, so without this
+     both panels stay on screen while the script believes it has hidden
+     them: a fresh load showed the compare panes with no images in them. */
+  [hidden] { display: none !important; }
+
   :root {
     --ink: #0a0d12;
     --sheet: #0d1016;
