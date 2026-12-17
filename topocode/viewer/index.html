@@ -116,11 +116,18 @@
                   backdrop-filter: blur(3px); }
   #zoomlevel { min-width: 56px; font-variant-numeric: tabular-nums; }
 
+  /* The scale is the growth signal, not decoration. The bar keeps a near
+     constant width on screen and the number beside it climbs the ladder as
+     the survey widens, so a reader watching the playback sees 100 units
+     become 25,000. At 0.66rem in --muted that was easy to miss, which hid
+     the one figure on the plate that says how much bigger the code got. The
+     bar's own width is set in script; only its weight is styled here. */
   .scalebar { position: absolute; left: 12px; top: 12px; display: flex; align-items: center;
-              gap: 8px; font-family: var(--mono); font-size: .66rem; color: var(--muted);
-              background: rgba(10, 13, 18, .74); padding: 5px 9px; border-radius: 2px;
-              letter-spacing: .04em; }
-  .scalebar i { display: block; height: 6px; border: 1px solid var(--muted); border-top: 0; }
+              gap: 11px; font-family: var(--mono); font-size: 1.1rem; font-weight: 600;
+              color: var(--fg); background: rgba(10, 13, 18, .85); padding: 9px 13px;
+              border: 1px solid var(--line); border-radius: 3px; letter-spacing: .02em;
+              font-variant-numeric: tabular-nums; }
+  .scalebar i { display: block; height: 11px; border: 2px solid var(--fg); border-top: 0; }
   .hint { position: absolute; left: 12px; bottom: 10px; font-family: var(--mono);
           font-size: .65rem; color: var(--dim); letter-spacing: .05em;
           background: rgba(10, 13, 18, .72); padding: 4px 8px; border-radius: 2px;
